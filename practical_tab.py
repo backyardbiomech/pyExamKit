@@ -16,6 +16,7 @@ from pathlib import Path
 import customtkinter as ctk
 from tkinter import filedialog
 
+import exam_folder
 import practical
 import practical_build
 
@@ -63,6 +64,12 @@ class BuildPracticalUI(ctk.CTkFrame):
                       font=ctk.CTkFont(size=15, weight='bold'),
                       fg_color='#2563eb', hover_color='#1d4ed8',
                       command=self._on_build).pack(side='right', padx=10)
+        from build_tab import tidy_exam_folder
+        ctk.CTkButton(footer, text='New practical…', command=self._new_practical).pack(
+            side='left', padx=(10, 0))
+        ctk.CTkButton(footer, text='Tidy exam folder…', fg_color='gray40', hover_color='gray30',
+                      command=lambda: tidy_exam_folder(self, self.log_fn)).pack(
+            side='left', padx=10)
 
         content = ctk.CTkFrame(self, fg_color='transparent')
         content.pack(fill='both', expand=True)
@@ -104,8 +111,25 @@ class BuildPracticalUI(ctk.CTkFrame):
         ctk.CTkLabel(content, font=small, text_color='gray', anchor='w', justify='left',
                      wraplength=560,
                      text='Writes a form sheet for each form, placards (one station per '
-                          'page), the setup guide, and the instructor key. The source file '
-                          'is also the key for Scan Exams.').pack(anchor='w')
+                          'page), and the setup guide to 1-print/, and the instructor key and '
+                          'a copy of the source file to 2-keys/. That copy is the key for '
+                          'Scan Exams.').pack(anchor='w')
+
+    def _new_practical(self):
+        """Make a practical's exam folder with a starter source, and choose it."""
+        from build_tab import ask_new_exam, open_in_editor
+        made = ask_new_exam(self, practical=True)
+        if not made:
+            return
+        exam, source = made
+        self.source_entry.delete(0, 'end')
+        self.source_entry.insert(0, str(source))
+        self.output_entry.delete(0, 'end')
+        self._show_summary(source)
+        self.log_fn(f'Made {exam} with its stage folders. Write the stations in {source.name} '
+                    '(it is open in your editor; put images in images/ beside it), then '
+                    'click Build Practical.')
+        open_in_editor(source)
 
     # -- pickers ----------------------------------------------------------------
 
@@ -175,6 +199,12 @@ class BuildPracticalUI(ctk.CTkFrame):
             self.log_fn(f'  WARNING: {w}')
         for path in written:
             self.log_fn(f'  → {path.name}')
-        self.log_fn(f'Wrote {len(written)} files to {Path(outdir).expanduser()}')
+        out = Path(outdir).expanduser()
+        self.log_fn(f'Wrote {len(written)} files to {out}')
+        if (out / exam_folder.KEYS).is_dir():
+            self.log_fn(f'  Print from {exam_folder.PRINT}/. After the practical, scan the stack '
+                        f'into {out.name}/{exam_folder.SCANS}/ and load the key from '
+                        f'{exam_folder.KEYS}/ on the Scan tab.')
+        exam_folder.set_current(out)
         if not students:
             self.log_fn('  No class size given, so no combined sheet PDF was written.')

@@ -8,9 +8,9 @@ The **Scan Exams** tab reads a stack of completed answer sheets, grades them, an
 
 ## Scanning the sheets
 
-Scan the whole stack to a **single PDF** at **200 dpi**; grayscale works fine. Put the PDF in a folder containing nothing else, since the app treats the folder as the job.
+Scan the whole stack to a **single PDF** at **200 dpi**; grayscale works fine. For an exam made by Build Exam or Build Practical, save it in the exam folder's `3-scans/`. A makeup, or a single sheet turned in late, goes there too as its own PDF or JPG; each scan is graded on its own and gets its own results folder, so a makeup never replaces the main exam's grades.
 
-A folder of JPGs also works, if you would rather be able to rescan one bad page and drop it into the folder.
+JPGs also work, if you would rather be able to rescan one bad page. In `3-scans/`, the scan is exactly the JPGs you choose, so choose all of a stack's pages together (or keep a many-page JPG stack in a folder of its own inside `3-scans/`). Anywhere else, choosing one JPG brings in every JPG in its folder, so keep such a folder to one stack.
 
 If you are not loading a key file, **the key sheet goes first in the stack**. With a key file loaded, the stack is students only. A sheet built with an exam that groups rows by question needs its key file; without one the scan stops and says so.
 
@@ -18,13 +18,15 @@ If you are not loading a key file, **the key sheet goes first in the stack**. Wi
 
 The tab asks for three things, in order, and keeps the rest under **More options**. **Scan and Grade**, at the bottom of the tab, starts the run; the line beside it says what is about to be graded.
 
-**1. Answer key.** **Choose key files…** picks the key CSV that the [Build Exam](building-exams.md) tab wrote. Choose any one version's key, and the other versions' keys from the same build are found beside it, so a multi-version stack needs no further setup. You can also choose several key files at once, for keys that were not written together; each must say which version it is for, in its metadata or in a name ending `_vA_key.csv` and so on. The line under the button says what was loaded: how many versions, how many questions and written answers, and whether the points came from the key. The question count, the written rows to skip, the points, and the pages per student all come from the key, so there is nothing to type. **Edit…** opens the key for editing. A lab practical's key is its source `.md` file; choose that, and edit it in a text editor, since **Edit…** is unavailable for it ([Lab practicals](lab-practicals.md#scanning-and-grading)).
+**1. Answer key.** **Choose key files…** picks the key CSV that the [Build Exam](building-exams.md) tab wrote. Choose any one version's key, and the other versions' keys from the same build are found beside it, so a multi-version stack needs no further setup. You can also choose several key files at once, for keys that were not written together; each must say which version it is for, in its metadata or in a name ending `_vA_key.csv` and so on. The line under the button says what was loaded: how many versions, how many questions and written answers, and whether the points came from the key. The question count, the written rows to skip, the points, and the pages per student all come from the key, so there is nothing to type. **Edit…** opens the key for editing. A lab practical's key is a `.md` file: the copy of its source in `2-keys/` (or, for a practical built before stage folders, the source itself). Choose that, and edit it in a text editor, since **Edit…** is unavailable for it ([Lab practicals](lab-practicals.md#scanning-and-grading)).
 
 With no key file, the first page of the stack is read as the key (see above). Give the **number of questions** in the box that appears, and the **points per bubble question** and **per written question**. Those point boxes also appear for a key that has no points of its own, such as one built on the [Standard Sheet](building-keys.md) tab.
 
-**2. Scanned sheets.** **Choose scans…** points at the scans. Select the PDF, or select the first JPG with the rest in the same folder.
+**2. Scanned sheets.** **Choose scans…** points at the scans, opening in the exam folder's `3-scans/`. Select the PDF, or the stack's JPGs (outside `3-scans/`, one JPG brings in the rest of its folder).
 
-**3. Class roster** is optional. With a roster loaded, each sheet's bubbled ID is looked up and the names in the results come from the roster rather than from the sheet. The new answer sheets have no name bubbles, so without a roster their results carry IDs only. [Class rosters](roster.md) explains what file to use and how to get it out of Canvas.
+**Choose exam folder…**, beside the answer key heading, does steps 1 and 2 at once for an exam folder: it loads every key in `2-keys/`, and the scan when exactly one in `3-scans/` has not been graded yet (with several, it opens the scans dialog there).
+
+**3. Class roster** is optional, and the last one you chose is offered again next time (**Clear** forgets it). With a roster loaded, each sheet's bubbled ID is looked up and the names in the results come from the roster rather than from the sheet. The new answer sheets have no name bubbles, so without a roster their results carry IDs only. [Class rosters](roster.md) explains what file to use and how to get it out of Canvas.
 
 **Written answers** appears when the key has written questions, or when there is no key file; see [Written answers](#written-answers) below.
 

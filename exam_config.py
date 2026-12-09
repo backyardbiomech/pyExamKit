@@ -12,6 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from exam_builder import FONT_SIZES, BuildConfig, PoolConfig
+from renderer import safe_name
 from models import Answer, Dropdown, ExamVersion, MatchLeft, MatchRight, OrderItem, Question
 
 _SCHEMA_VERSION = 1
@@ -92,7 +93,13 @@ def load_config(path: Path) -> tuple[BuildConfig, Path]:
         font_size=font_size,
     )
 
+    # A config a build wrote sits in <output folder>/<title>/, so where it is
+    # now says where the exam is now, even if the folder was moved since.
+    # The saved folder is kept for a config saved anywhere else.
     output_folder = Path(data.get("output_folder", ""))
+    stem = safe_name(config.title.strip())
+    if path.name == f"{stem}.exam.json" and path.parent.name == stem:
+        output_folder = path.resolve().parent.parent
     return config, output_folder
 
 

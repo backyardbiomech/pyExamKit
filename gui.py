@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import ai_ocr
 import bubbles
+import exam_folder
 import scan_keys
 import sheet_layout
 from build_tab import BuildExamUI, open_sheet_dialog
@@ -104,7 +105,8 @@ class pyScanUI(ctk.CTkFrame):
         bold = ctk.CTkFont(weight='bold')
         small = ctk.CTkFont(size=11)
         self._keys = None            # scan_keys.KeySet once key files are chosen
-        self._scan_path = ''
+        self._scan_path = ''         # the first file of the scan, for labels
+        self._scan_files: list[str] = []
         self._roster_path = ''
 
         scan_footer = ctk.CTkFrame(scan_tab, fg_color='transparent')
@@ -137,7 +139,10 @@ class pyScanUI(ctk.CTkFrame):
             return f, label
 
         # ── 1. Answer key ────────────────────────────────────────────────
-        step(0, "1   Answer key")
+        key_step = step(0, "1   Answer key")
+        # Fills the key and the scan from an exam folder's 2-keys/ and 3-scans/
+        ctk.CTkButton(key_step, text="Choose exam folder…", width=170,
+                      command=self._choose_exam_folder).pack(side='right')
         key_row, self.keyLabel = file_row(
             1, "Choose key files…", self._browse_key_file,
             "The key CSV from Build Exam; the other versions' keys are found beside it")
@@ -179,7 +184,7 @@ class pyScanUI(ctk.CTkFrame):
         # ── 2. Scans ─────────────────────────────────────────────────────
         step(5, "2   Scanned sheets")
         _, self.scanLabel = file_row(6, "Choose scans…", self.button_browse_callback,
-                                     "A PDF of the scanned stack, or the first JPG of a folder")
+                                     "A PDF of the scanned stack, or its JPGs")
 
         # ── 3. Roster ────────────────────────────────────────────────────
         step(7, "3   Class roster", "(optional)")
@@ -188,6 +193,11 @@ class pyScanUI(ctk.CTkFrame):
             "Canvas gradebook export, or a LastName, FirstName, ID CSV")
         ctk.CTkButton(roster_row, text="Clear", width=70,
                       command=self._clear_roster).pack(side='right')
+        # A roster is per course, not per exam, so the last one is offered again
+        if exam_folder.last_roster():
+            self._roster_path = exam_folder.last_roster()
+            self.rosterLabel.configure(text=Path(self._roster_path).name + '  (last used)',
+                                       text_color=('gray10', 'gray90'))
 
         # ── Written answers (shown when there are any to grade) ─────────
         self._written_frame = ctk.CTkFrame(scan_frame, fg_color='transparent')
@@ -528,6 +538,7 @@ class pyScanUI(ctk.CTkFrame):
 
     def _clear_roster(self):
         self._roster_path = ''
+        exam_folder.remember_roster('')
         self.rosterLabel.configure(
             text="Canvas gradebook export, or a LastName, FirstName, ID CSV", text_color='gray')
 
@@ -606,16 +617,21 @@ class pyScanUI(ctk.CTkFrame):
     def _browse_key_file(self):
         filenames = filedialog.askopenfilenames(
             title='Choose the key file (the other versions are found beside it)',
+            initialdir=exam_folder.start_in(exam_folder.KEYS),
             filetypes=[('Key file', '*.csv *.json *.md'), ('CSV key file', '*.csv'),
                        ('Lab practical', '*.md'), ('JSON files', '*.json')])
         if filenames:
             self._load_keys(list(filenames))
+            exam_folder.set_current(filenames[0])
 
     def _browse_roster(self):
+        last = exam_folder.last_roster()
         filename = filedialog.askopenfilename(
-            title='Choose class roster', filetypes=[('CSV file', '*.csv')])
+            title='Choose class roster', filetypes=[('CSV file', '*.csv')],
+            initialdir=str(Path(last).parent) if last else None)
         if filename:
             self._roster_path = filename
+            exam_folder.remember_roster(filename)
             self.rosterLabel.configure(text=Path(filename).name,
                                        text_color=('gray10', 'gray90'))
 
@@ -727,26 +743,64 @@ class pyScanUI(ctk.CTkFrame):
         self.log_box.see('end')
 
     def button_browse_callback(self):
-        filename = filedialog.askopenfilename(
-            title='Choose the scanned sheets',
+        filenames = filedialog.askopenfilenames(
+            title='Choose the scanned sheets: a PDF, or one or more JPGs',
+            initialdir=exam_folder.start_in(exam_folder.SCANS),
             filetypes=[('Scans', '*.pdf *.jpg *.jpeg'), ('All files', '*')])
-        if not filename:
+        if filenames:
+            self._set_scans(list(filenames))
+
+    def _set_scans(self, files: list[str]):
+        """Use these files as the scan: one PDF, or one or more JPGs."""
+        files = [str(f) for f in files]
+        if len(files) > 1 and any(f.lower().endswith('.pdf') for f in files):
+            self._log('Choose one PDF, or one or more JPGs; each scan is graded on its own.')
             return
-        self._scan_path = filename
+        self._scan_files = files
+        self._scan_path = files[0]
         note = ''
-        if filename.lower().endswith('.pdf'):
+        if files[0].lower().endswith('.pdf'):
             try:
                 import fitz
-                with fitz.open(filename) as doc:
+                with fitz.open(files[0]) as doc:
                     note = f'  ·  {doc.page_count} pages'
             except Exception:
                 pass
-        self.scanLabel.configure(text=Path(filename).name + note,
+        elif len(files) > 1:
+            note = f'  ·  {len(files)} JPGs'
+        elif not exam_folder.in_exam_scans(files[0]):
+            note = '  ·  with every JPG in its folder'
+        self.scanLabel.configure(text=Path(files[0]).name + note,
                                  text_color=('gray10', 'gray90'))
+        exam_folder.set_current(files[0])
         self._update_ready()
 
+    def _choose_exam_folder(self):
+        """Load an exam folder's keys, and its scan when exactly one is waiting."""
+        folder = filedialog.askdirectory(title='Choose the exam folder',
+                                         initialdir=exam_folder.start_in())
+        if not folder:
+            return
+        exam = exam_folder.exam_of(folder)
+        if not exam:
+            self._log(f'{Path(folder).name} is not an exam folder: choose the folder Build '
+                      'Exam or Build Practical made, the one holding 2-keys and 3-scans.')
+            return
+        exam_folder.set_current(exam)
+        keys = exam_folder.keys_in(exam)
+        if keys:
+            self._load_keys([str(k) for k in keys])
+        else:
+            self._log(f'No keys in {exam.name}/{exam_folder.KEYS}; choose them with '
+                      '"Choose key files…".')
+        waiting = exam_folder.waiting_scans(exam)
+        if len(waiting) == 1:
+            self._set_scans([str(waiting[0])])
+        elif (exam / exam_folder.SCANS).is_dir() and any((exam / exam_folder.SCANS).iterdir()):
+            self.button_browse_callback()
+
     def button_go_callback(self):
-        input_file = self._scan_path
+        input_file = self._scan_files
         if not input_file:
             self._log('Choose the scanned sheets first.')
             return

@@ -1,7 +1,9 @@
 """
 outputs.py
 
-The layout of ExamScanner_outputs/, and the two files in it a person uses:
+The layout of one scan's results folder (4-results/<scan>/ in an exam
+folder, ExamScanner_outputs/<scan>/ beside a loose scan; exam_folder.py says
+which), and the two files in it a person uses:
 gradebook.xlsx and canvas_upload.csv. docs/outputs.md describes them for
 users; docs/dev/outputs-cleanup.md records why they look the way they do.
 
@@ -23,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 import analysis
+import exam_folder
 import keyformat
 
 APP_DATA = 'app_data'
@@ -286,7 +289,7 @@ def write(outdir, prefix: str | None = None) -> bool:
     for msg in problems:
         print(f'[Outputs] {msg}', flush=True)
     adjust = edits.adjustments(made)
-    title = next((g.title for g in graded if g.title), '') or Path(outdir).resolve().parent.name
+    title = next((g.title for g in graded if g.title), '') or exam_folder.home(outdir).name
     prefix = id_prefix() if prefix is None else prefix
     saved = True
     # Either file fails while it is open in Excel on Windows, which locks it

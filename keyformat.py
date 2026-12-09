@@ -432,5 +432,10 @@ def save_key_file(path: str, data: dict) -> None:
     if Path(path).suffix.lower() in ('.md', '.txt'):
         import practical
         practical.sync_answers(path, data.get('open_questions', {}))
+        # A key copy in 2-keys/ passes its answers on to the source it was
+        # made from, so next year's practical starts with them
+        source = practical.source_of(path)
+        if source and source.exists() and source.resolve() != Path(path).resolve():
+            practical.sync_answers(source, data.get('open_questions', {}))
         return
     Path(path).write_text(json.dumps(data, indent=2), encoding='utf-8')
