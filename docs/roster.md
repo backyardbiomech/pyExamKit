@@ -29,7 +29,9 @@ One name column also works in place of two, as long as it is headed **Student** 
 
 ## Loading it
 
-On the **Scan Exams** tab, click **Load Class Roster…** and choose the file. When the scan starts, the log reports how many students it read and which columns it used, for example:
+A roster is the same for every exam in a course that term, so keep one file per course, in the folder that holds that term's exam folders (`BIOL206_F26/exams/roster.csv`, beside `FinalExam/` and the rest; see [the exam folder](building-exams.md#the-exam-folder)). **Choose exam folder…** on the **Scan Exams** tab then loads it with the keys and the scan. It looks at the top of the exam folder first, so a roster there wins for an exam given to a different group, and then in the folder holding it. In each it takes a CSV with "roster" in its name, or else the one CSV there that reads as a roster, so a Canvas export can keep the name Canvas gave it. Two candidates in one folder are named in the log, and you choose.
+
+To choose a roster yourself, click **Choose roster…** on the **Scan Exams** tab. The last roster you chose stays loaded until you choose another, click **Clear**, or an exam folder brings its own. When the scan starts, the log reports how many students it read and which columns it used, for example:
 
 ```
 [Roster] 32 students; IDs from the "SIS User ID" column, names from "Student"; 2 row(s) without an ID skipped

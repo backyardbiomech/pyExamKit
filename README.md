@@ -59,6 +59,8 @@ flowchart TD
 
 **An exam made somewhere else**, when you only need the grading. Print a blank sheet from **Make Answer Sheet…** on the **Standard Sheet** tab ([Answer sheets](docs/answer-sheets.md)). If you will grade the exam again, fill in a sheet as the key, scan it, and turn it into a key file with **Build Key from Exam Scan…** on the same tab ([Building a key](docs/building-keys.md)). For a one-time grading, skip the key file: put your filled-in key sheet first in the stack and scan without one.
 
+**Where the files go.** **New exam…** and **New practical…** make one folder per exam, sorted by stage: `0-source/` for the questions you wrote for it, `1-print/`, `2-keys/`, `3-scans/` for the scanned stack, and `4-results/` for the grades. On **Scan Exams**, **Choose exam folder…** loads the keys, the scan, and the class roster kept beside the exam folders in one step. A folder from an earlier version of the app can be sorted the same way with **Tidy exam folder…** ([The exam folder](docs/building-exams.md#the-exam-folder)).
+
 **After grading**, the scan opens on the **Results** tab. If the key turns out to have been too strict on written answers, its **Written** view loosens it and upgrades the students it should have credited, without rescanning ([Open-ended questions](docs/open-ended-questions.md#changing-the-key-afterward)).
 
 ## Documentation
