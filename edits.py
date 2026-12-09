@@ -126,13 +126,14 @@ def make(type_: str, note: str = '', **fields) -> dict:
             'time': datetime.now().isoformat(timespec='seconds')}
 
 
-def set_aside(outdir) -> Path | None:
+def set_aside(outdir, when: str | None = None) -> Path | None:
     """Move a folder's edits out of the way, for a new scan into it: they
-    were made against sheets that are no longer its results."""
+    were made against sheets that are no longer its results. when names
+    the file, so it matches the scan's set-aside alerts."""
     p = path(outdir)
     if not p.exists():
         return None
-    dest = p.with_name(f'edits_replaced_{time.strftime("%Y%m%d-%H%M%S")}.json')
+    dest = p.with_name(f'edits_replaced_{when or time.strftime("%Y%m%d-%H%M%S")}.json')
     p.rename(dest)
     return dest
 

@@ -160,7 +160,11 @@ class Scanner(object):
         # App-internal files (aligned, scanJPGs, openq JSON) go in app_data/
         self.app_data_dir = self.outdir / 'app_data'
         self.app_data_dir.mkdir(exist_ok=True)
-        alerts.reset(self.outdir)
+        # The earlier scan's alerts are kept, under the time this one started,
+        # which its set-aside edits share
+        self._stamp = alerts.stamp()
+        for kept in alerts.set_aside(self.outdir, self._stamp):
+            print(f'[Scanner] Alerts from the earlier scan here kept as {kept.name}', flush=True)
         # Make all the necessary folders
         self.aligneddir = self.app_data_dir / 'aligned'
         self.aligneddir.mkdir(exist_ok = True)
@@ -715,7 +719,7 @@ class Scanner(object):
             scan_functions.savePdf(self.markeddir, self.outpdf, None)
             self.outpdf.output(str(self.outdir / 'marked.pdf'))
 
-        outputs.record(self.outdir, ver_csvs)
+        outputs.record(self.outdir, ver_csvs, self._stamp)
         outputs.write(self.outdir)
 
         print('All steps complete!')
@@ -852,7 +856,7 @@ class Scanner(object):
         
         # grade the results csv file and save out pts per question csv file
         grade_functions.gradeResults(self.resCsv, self.markmissing, self.openQ, self.bubbleVal, self.openVal, self.markeddir, self.strictness)
-        outputs.record(self.outdir, [self.resCsv])
+        outputs.record(self.outdir, [self.resCsv], self._stamp)
         outputs.write(self.outdir)
         
         # mark questions
@@ -1035,7 +1039,7 @@ class Scanner(object):
         grade_functions.gradeResults(self.resCsv, self.markmissing, True, self.bubbleVal,
                                      self.openVal, self.markeddir, self.strictness,
                                      point_values=point_values, key_data=self._key_data)
-        outputs.record(self.outdir, [self.resCsv])
+        outputs.record(self.outdir, [self.resCsv], self._stamp)
         outputs.write(self.outdir)
 
         # 5. Marked sheets
@@ -1138,7 +1142,7 @@ class Scanner(object):
             self.resCsv, self.markmissing, openQs is not None,
             self.bubbleVal, self.openVal, self.markeddir, self.strictness,
             point_values=_point_values, key_data=self._key_data)
-        outputs.record(self.outdir, [self.resCsv])
+        outputs.record(self.outdir, [self.resCsv], self._stamp)
         outputs.write(self.outdir)
 
         # 9. Mark sheets — None at [0] for synthetic key row, then all student pages in order

@@ -87,10 +87,27 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(a.page, 'aligned_002.jpg')
         self.assertEqual(alerts.bubble_row(a), [('A', 100, 200), ('B', 126, 200)])
 
-    def test_a_new_scan_starts_alerts_json_afresh(self):
+    def test_a_new_scan_keeps_the_earlier_alerts_beside_its_edits(self):
+        a = alerts.load(self.out)[0]
+        alerts.set_reviewed(self.out, a.id)
         alerts.record(self.out, version='A', rows={'1': 1})
-        alerts.reset(self.out)
+        edits.save(self.out, [edits.make('adjust', version='', points=1)])
+        when = '20261209-101500'
+        kept = alerts.set_aside(self.out, when)
+        # What the scan does at its end: the edits go aside under the same time
+        import contextlib, io, outputs
+        with contextlib.redirect_stdout(io.StringIO()):
+            outputs.record(self.out, list(outputs.listed(self.out)), when)
+        data = self.out / 'app_data'
+        self.assertEqual(sorted(p.name for p in kept),
+                         [f'ALERT_replaced_{when}.txt', f'reviewed_replaced_{when}.json'])
+        self.assertTrue((data / f'edits_replaced_{when}.json').exists())
+        self.assertEqual((data / f'ALERT_replaced_{when}.txt').read_text(), '\n'.join(LINES))
+        # The new scan starts with nothing to review
+        self.assertEqual(alerts.load(self.out), [])
+        self.assertEqual(alerts.reviewed(self.out), set())
         self.assertEqual(alerts.scan_rows(self.out), {})
+        self.assertEqual(alerts.set_aside(self.out, when), [])     # nothing left to keep
 
     def test_reviewed_kept_apart_from_the_edits(self):
         a = alerts.load(self.out)[0]

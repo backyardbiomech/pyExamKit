@@ -62,7 +62,7 @@ Export fails for a file that is open in Excel on Windows, which locks it. Close 
 
 The marked sheets (`marked/` and `marked.pdf`) are not redrawn: after a key change or a dropped question they still show the original key and points, and Export reminds you of this.
 
-A new scan into the same folder starts over: the earlier changes were made to different sheets, so they are set aside as `app_data/edits_replaced_<time>.json` rather than applied.
+A new scan into the same folder starts over: the earlier changes were made to different sheets, so they are set aside as `app_data/edits_replaced_<time>.json` rather than applied. The earlier scan's alerts and which of them were reviewed are kept beside them, as `ALERT_replaced_<time>.txt` and `reviewed_replaced_<time>.json` under the same time, so the Review view lists only the alerts about the sheets now in the results.
 
 ## When a folder will not open
 

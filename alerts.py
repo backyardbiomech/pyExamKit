@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass, field as _field
 from pathlib import Path
 
@@ -116,12 +117,32 @@ def scan_rows(outdir) -> dict:
 
 # ── Written by the scanner ───────────────────────────────────────────────────
 
-def reset(outdir) -> None:
-    """A new scan of the folder starts its alerts.json afresh."""
+def stamp() -> str:
+    """The time a scan started, as the set-aside files are named."""
+    return time.strftime('%Y%m%d-%H%M%S')
+
+
+def set_aside(outdir, when: str | None = None) -> list[Path]:
+    """A new scan into the folder starts its alerts afresh. The earlier
+    scan's ALERT.txt and which of its alerts were reviewed are kept in
+    app_data/ as ALERT_replaced_<time>.txt and reviewed_replaced_<time>.json,
+    the time the same as its set-aside edits, so each scan's alerts and
+    what was done about them stay together. alerts.json, only geometry,
+    is deleted. Returns the files kept."""
+    when = when or stamp()
+    data = _app_data(outdir)
+    kept = []
+    for src, name in ((Path(outdir) / ALERT_TXT, f'ALERT_replaced_{when}.txt'),
+                      (data / REVIEWED_JSON, f'reviewed_replaced_{when}.json')):
+        if src.exists():
+            data.mkdir(parents=True, exist_ok=True)
+            src.rename(data / name)
+            kept.append(data / name)
     try:
-        (_app_data(outdir) / ALERTS_JSON).unlink()
+        (data / ALERTS_JSON).unlink()
     except OSError:
         pass
+    return kept
 
 
 def record(outdir, marks: list[dict] | None = None, version: str | None = None,

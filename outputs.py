@@ -77,14 +77,14 @@ def version_of(csv_path) -> str:
     return m[1] if m else ''
 
 
-def record(outdir, csv_paths) -> None:
+def record(outdir, csv_paths, when: str | None = None) -> None:
     """Name the results files this scan produced, so write() leaves out any a
     different, earlier scan into the same folder left behind."""
     names = sorted(Path(p).name for p in csv_paths)
     (app_data(outdir) / MANIFEST).write_text(json.dumps({'results': names}, indent=2),
                                              encoding='utf-8')
     import edits
-    moved = edits.set_aside(outdir)
+    moved = edits.set_aside(outdir, when)
     if moved:
         print(f'[Outputs] Edits made to the earlier scan here were set aside → {moved.name}',
               flush=True)
