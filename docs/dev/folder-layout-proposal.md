@@ -1,6 +1,6 @@
 # Exam folder layout: proposal
 
-Written 2026-12-09, not implemented. Brandon decides; the open questions are at the end.
+Written 2026-12-09, not implemented. Revised the same day with Brandon's answers: the build creates an empty `3-scans/`, lab practicals get the same stage folders as written exams, and a makeup is a second PDF or JPG beside the first in `3-scans/`, not a subfolder. Two questions remain open at the end.
 
 An exam's files end up spread over one folder in a way that does not say what each file is for. The bank files sit at the top, the build adds a folder named after the exam holding exams, keys, answer sheets and the config all together, the scan PDF and the roster get dropped in wherever there is room, and the scan adds `ExamScanner_outputs/` beside the PDF. When it is time to scan, nothing on disk says which of those files the Scan tab wants, and every Scan tab file dialog opens wherever the last dialog left off. This proposal gives the folder a fixed shape by stage, has the app put each file in its stage, and has each dialog open in the stage it reads from.
 
@@ -36,9 +36,9 @@ Every path below was traced in the code; nothing else in the app creates folders
         └── scanJPGs/                        init_functions.splitpdf, scanner.py:181
 ```
 
-A lab practical follows a different path. Build Practical defaults its output folder to `<Title>_practical/` beside the source `.md` (`practical_build.default_outdir`, used by both the tab and the `practical_build.py` command line) and writes form sheets, placards, the setup guide and the instructor key there. The source `.md` itself is the key the Scan tab loads, and its `image:` paths are relative to it, so it cannot move away from its images. Scans and results then follow the same rule as a written exam.
+A lab practical follows a different path. Build Practical defaults its output folder to `<Title>_practical/` beside the source `.md` (`practical_build.default_outdir`, used by both the tab and the `practical_build.py` command line) and writes into it the form sheets, an optional combined stack of forms in dealing order, the placards, the setup guide and the instructor key PDF (`practical_build.build`). The source `.md` itself is the key the Scan tab loads (`scan_keys._practical`). Scans and results then follow the same rule as a written exam.
 
-The rules that produce this shape are few. Build Exam writes everything into `<output folder>/<title>/` (`build_folder`). The scanner writes into `ExamScanner_outputs/` inside whatever folder holds the scan file (`scanner.py:155-157`), and in JPG mode it reads every `.jpg` in that folder (`init_functions.filenames`), which is why the scanning guide asks for a folder holding nothing else. The Results tab opens `ExamScanner_outputs/` or the folder holding it (`results_model.open_folder:53`). The key loader takes one key and finds its sibling versions in the same folder (`scan_keys._siblings`). Nothing else is inferred from location.
+The rules that produce this shape are few. Build Exam writes everything into `<output folder>/<title>/` (`build_folder`). The scanner writes into `ExamScanner_outputs/` inside whatever folder holds the scan file (`scanner.py:155-157`), so two scans in one folder share one results folder and the second replaces the first's files and sets aside its edits. In JPG mode the scanner reads every `.jpg` in the chosen file's folder (`init_functions.filenames`), which is why the scanning guide asks for a folder holding nothing else; a PDF is split into `app_data/scanJPGs/` and read from there, so loose JPGs beside a PDF do not get into a PDF's scan. The Results tab opens `ExamScanner_outputs/` or the folder holding it (`results_model.open_folder:53`). The key loader takes one key and finds its sibling versions in the same folder (`scan_keys._siblings`). Nothing else is inferred from location.
 
 The file dialogs mostly do not help. On Build Exam every dialog opens in the output folder or the last bank's folder (`build_tab._output_dir`, `_existing_dir`), which works. On the Scan tab, the key (`gui._browse_key_file:607`), scans (`gui.button_browse_callback:730`) and roster (`gui._browse_roster:615`) dialogs pass no `initialdir`, so they open wherever Tk last was. The Results tab's **Choose…** (`results_tab._choose:433`) passes none either. The key editor's and key builder's save dialogs (`openQ.py:2091`, `:2957`) and their template-image pickers (`openQ.py:1894`, `:2351`) pass none. The only setting that persists across launches is `~/.pyexamkit_config.json` (`ai_ocr.CONFIG_PATH`), which holds the API key and school settings; no folder is remembered.
 
@@ -49,7 +49,7 @@ Two facts constrain any move. The results folder is relocatable: `outputs.json` 
 The build folder becomes the exam folder, and everything about that exam lives inside it in numbered stage folders, so Finder lists them in the order they are used:
 
 ```
-Exam_1/                         the exam folder (what Build Exam makes today, renamed in the docs only)
+Exam_1/                         the exam folder (what Build Exam makes today)
 ├── Exam_1.exam.json            unchanged name and place: the exam's identity, and what Load Config opens
 ├── 1-print/                    what goes to the copier, and what it is made from
 │   ├── Exam_1_vA.pdf, Exam_1_vB.pdf
@@ -58,11 +58,14 @@ Exam_1/                         the exam folder (what Build Exam makes today, re
 │   └── images/
 ├── 2-keys/                     what the Scan tab loads as the key
 │   └── Exam_1_vA_key.csv, Exam_1_vB_key.csv
-├── 3-scans/                    empty after a build; the scan PDF (or JPGs) goes here
-│   └── Exam_1_scans.pdf
-└── 4-results/                  what ExamScanner_outputs/ holds today, same contents
-    ├── gradebook.xlsx, canvas_upload.csv, ALERT.txt, marked/, marked.pdf
-    └── app_data/
+├── 3-scans/                    created empty by the build; every stack for this exam goes here
+│   ├── Exam_1_scans.pdf
+│   └── makeup.pdf              a makeup, or a single late sheet as makeup.jpg
+└── 4-results/                  one folder per scan, named after it
+    ├── Exam_1_scans/           what ExamScanner_outputs/ holds today, same contents
+    │   ├── gradebook.xlsx, canvas_upload.csv, ALERT.txt, marked/, marked.pdf
+    │   └── app_data/
+    └── makeup/
 ```
 
 Banks stay out of it. They are reused across exams and semesters, the config already points at them by absolute path, and copying them in would make two copies that drift. A bank folder can hold several exam folders, which is what the current build already makes; the change is that each exam folder now explains itself.
@@ -71,19 +74,51 @@ The roster stays out of it too. It is per course rather than per exam, it carrie
 
 Keys get their own stage, separate from the print files, because they are the one thing the next stage reads and today they sit among a dozen look-alike `Exam_1_vA.*` files. The HTML and markdown stay with the PDFs in `1-print/` because the HTML needs `images/` beside it and the markdown is a by-product of printing, not something the user loads. The config stays at the top of the exam folder because it describes the whole exam and because its name and place are how old and new folders are recognized.
 
-`3-scans/` is created empty by the build so the user has an obvious place to drop the scanner's PDF. It also answers the JPG-mode hazard: a folder made only for scans cannot pick up `images/*.jpg` by accident.
+The build creates `3-scans/` empty so the user has an obvious place to drop the scanner's output, and every stack for the exam goes there: the main scan, a makeup PDF, a single late sheet as a JPG.
 
-`4-results/` is today's `ExamScanner_outputs/` under a stage name, with the same contents and the same `app_data/` split from the outputs cleanup (docs/dev/outputs-cleanup.md). The scanner decides where results go from where the scan sits: a scan inside `<exam>/3-scans/` writes to `<exam>/4-results/`; a scan in a subfolder of it (`3-scans/makeup/`) writes to the matching `4-results/makeup/`, so a makeup stack does not replace the main one; a scan anywhere else writes `ExamScanner_outputs/` beside itself exactly as today. That last case keeps working for scan-a-key exams, standard sheets, and anything built before this change.
+### One results folder per scan
 
-A lab practical gets the same stages under `<Title>/` beside its source instead of `<Title>_practical/`: the printed materials in `1-print/`, an empty `3-scans/`, results in `4-results/`. There is no `2-keys/`, because the key is the source file and cannot move away from its images; the Scan tab's key dialog opens on the folder holding the source. Whether practicals should change at all is one of the open questions.
+Because a makeup sits beside the main scan in `3-scans/`, the rule today (one results folder per scan folder) would have the makeup's scan overwrite the main scan's results. Results are therefore kept per scan file: a scan of `3-scans/<name>.pdf` writes `4-results/<name>/`, which holds exactly what `ExamScanner_outputs/` holds today. Rescanning the same file replaces its own results folder (and sets aside its edits, as now), and scanning a different file never touches another's.
+
+Every scan gets its own subfolder, including the first and only one. The alternative, the first scan at the top of `4-results/` and later ones in subfolders, saves one folder level in the common case, but which scan is at the top would depend on scan order rather than on anything the user can see, and a top-level results folder with other results folders inside it would make `app_data/` and the makeup's folder siblings. Naming each results folder after its scan file makes the pairing visible in Finder: `3-scans/makeup.pdf` goes with `4-results/makeup/`.
+
+A scan anywhere other than inside an exam's `3-scans/` writes `ExamScanner_outputs/` beside itself exactly as today. That keeps scan-a-key exams, standard sheets, and anything built before this change working unchanged.
+
+### JPG scans in a shared scans folder
+
+JPG mode conflicts with this, since today choosing one JPG reads every JPG in its folder: a loose `makeup.jpg` beside `Exam_1_scans.pdf` would be fine when scanning the PDF (a PDF is read from its own extracted images), but scanning `makeup.jpg` would also pick up every other JPG in `3-scans/`, including a second makeup.
+
+Inside an exam's `3-scans/`, the scan is therefore exactly the files chosen. The scans dialog allows several files to be selected; one PDF is a stack as now, one JPG is a one-sheet stack (or one student, for a multi-page sheet), and several JPGs selected together are one stack in name order. The results folder is named after the PDF, or after the first JPG chosen. A stack of many JPGs that should stay together can also go in its own subfolder, `3-scans/makeup/`, and be selected there; its results go to `4-results/makeup/` by the same naming rule (the folder's name when every JPG in it was chosen). Outside `3-scans/`, choosing one JPG still reads its whole folder, so the scanning guide's existing instructions stay true for loose scans.
+
+### Opening several scans in the Results tab
+
+**Choose…** on the Results tab accepts the exam folder, `4-results/`, or one scan's results folder. When it finds more than one scan's results, it opens the most recently scanned and adds a **Scan** selector above the views listing them by name, so the main exam and a makeup are one click apart. After a scan, the tab opens that scan's own results, as it does now through `scan.outdir`.
+
+Each scan keeps its own edits, gradebook and Canvas file; this proposal does not merge them. Each scan's `canvas_upload.csv` is imported on its own, and Canvas's gradebook import is expected to leave students who are not in the file unchanged, which lets a makeup's file be imported after the main one (to be confirmed in Canvas before the docs promise it). The cost of keeping them separate is that a key fix, a credited or dropped question, or a curve made on the main scan does not carry to the makeup, and the makeup is a small stack where a class-wide adjustment matters most. A later change could offer, when a key-level edit is made and other scans of the same exam exist, to apply it to them too; that is a Results-tab feature rather than part of the layout, and it is listed below as follow-on work rather than designed here.
+
+### Lab practicals
+
+A practical gets the same exam folder and the same four stages, built beside its source file as `<Title>/` instead of `<Title>_practical/`:
+
+```
+Practical_3/
+├── 1-print/        Practical_3_form_AB.pdf, …, _all_forms_24_students.pdf, _placards.pdf, _setup_guide.pdf
+├── 2-keys/         Practical_3_key.md (copied from the source by the build), Practical_3_instructor_key.pdf
+├── 3-scans/        created empty
+└── 4-results/      one folder per scan, as above
+```
+
+The source file is the practical's equivalent of a bank: it is written by hand, its `image:` lines point at images beside it, and it may be reused next semester. It stays where it was written, as banks do. The build copies it into `2-keys/` as `<Title>_key.md`, and that copy is what the Scan tab loads. The copy does not need the images: `practical.load` keeps `image:` paths as text and never opens them, and grading reads only the stations, questions, answers and forms. The copy also matches the written exam's behavior, where editing a bank after a build does not change the printed exam's key; today a practical's source edited after printing silently changes the key a later scan grades against. A key mistake found after printing is fixed on the Results tab, or in `2-keys/`, as for a written exam; the source is for the next time the practical is given.
+
+The instructor key PDF goes in `2-keys/` beside the key it renders, so a person looking for "the key" finds both, while `1-print/` holds only what goes to students and stations. A written exam has no instructor key PDF, so there is no conflict with its `2-keys/`. A practical has no `.exam.json`; its exam folder is recognized by its stage folders (below).
 
 ## Dialogs and defaults
 
-The fix that matters most for "what do I load where" is that the app tracks a current exam folder and every dialog starts from it. The exam folder is set by whichever of these happens last: a build or reprint finishes, a config is loaded, a key is chosen from inside an exam folder (its `2-keys/` parent, or the folder holding an `.exam.json`), or scans are chosen from inside one. It is saved to `~/.pyexamkit_config.json` as `last_exam_folder` so the next launch starts there.
+The fix that matters most for "what do I load where" is that the app tracks a current exam folder and every dialog starts from it. A folder counts as an exam folder when it holds a `*.exam.json` or a `2-keys/` or `3-scans/` folder, which covers written exams, practicals, and old written exams alike. The current exam folder is set by whichever of these happens last: a build, reprint, or practical build finishes; a config is loaded; a key is chosen from inside an exam folder; or scans are chosen from inside one. It is saved to `~/.pyexamkit_config.json` as `last_exam_folder` so the next launch starts there.
 
 From it, the Scan tab's key dialog opens on `2-keys/`, the scans dialog on `3-scans/`, the Results tab's **Choose…** on the exam folder, and the roster dialog on the folder of the last roster (a separate saved `last_roster`, which the Scan tab also preloads, showing its file name). Each falls back to today's behavior when the folder does not exist, so an old-layout exam opens its dialogs on the exam folder itself.
 
-The Scan tab also gains one optional shortcut: **Choose exam folder…**, which loads every key in `2-keys/` (or the `*_key.csv` files at the top of an old-layout folder) and, if `3-scans/` holds exactly one PDF, selects it. The separate key and scan pickers stay, since standard sheets and scanned keys have no exam folder. The Results tab's **Choose…** accepts the exam folder as well as the results folder, opening `4-results/` when it is there.
+The Scan tab also gains one optional shortcut: **Choose exam folder…**, which loads every key in `2-keys/` (the `*_key.csv` files, or a practical's `*_key.md`; for an old-layout folder, the `*_key.csv` files at its top) and, if `3-scans/` holds exactly one PDF with no results folder yet, selects it. With several scans it opens the scans dialog on `3-scans/` instead of guessing. The separate key and scan pickers stay, since standard sheets and scanned keys have no exam folder.
 
 After a build, the log's last line names the next step in terms of these folders ("Scan the stack into Exam_1/3-scans/"), which is cheaper than any documentation.
 
@@ -91,11 +126,13 @@ After a build, the log's last line names the next step in terms of these folders
 
 Nothing about an old folder is moved by the app unless the user asks, and every reader accepts both shapes.
 
-Keys are found wherever they are, since the key loader already looks only at the chosen file's own folder. Scans outside a `3-scans/` folder produce `ExamScanner_outputs/` as they always have. `results_model.open_folder` already accepts the results folder or its parent; it adds `4-results/` and `<exam>/4-results/` to the same fallback, and `why_empty` names both folder names when nothing is found. The config keeps its name and place, so **Load Config…** finds old and new exams the same way.
+Keys are found wherever they are, since the key loader already looks only at the chosen file's own folder, and a practical's source still loads as its key from wherever it sits. Scans outside a `3-scans/` folder produce `ExamScanner_outputs/` as they always have. `results_model.open_folder` already accepts the results folder or its parent; it adds `4-results/<scan>/`, `4-results/`, and an exam folder holding them to the same fallback, and `why_empty` names both folder names when nothing is found. The config keeps its name and place, so **Load Config…** finds old and new exams the same way.
 
-A rebuild or reprint into an old flat exam folder should keep writing flat, so one exam never ends up half in each layout. The build detects the old shape by a `*_key.csv` or `*_v?.html` at the top of the exam folder. `previous_build_files`, which deletes the old build before a replacing one, searches both the top of the folder and the stage folders, so switching layouts on a fresh build cannot leave a stale key behind (the reason that function exists).
+A rebuild or reprint into an old flat exam folder should keep writing flat, so one exam never ends up half in each layout. The build detects the old shape by a `*_key.csv` or `*_v?.html` at the top of the exam folder. `previous_build_files`, which deletes the old build before a replacing one, searches both the top of the folder and the stage folders, so switching layouts on a fresh build cannot leave a stale key behind (the reason that function exists). An old `<Title>_practical/` folder is left alone; a rebuild of that practical writes the new `<Title>/` folder beside it, and the log says the old folder can be deleted.
 
-For users who want an old folder tidied, a **Tidy exam folder…** command (a button beside Load Config, or a small CLI) can move it into the new shape: print files and `images/` into `1-print/`, keys into `2-keys/`, `ExamScanner_outputs/` into `4-results/`, and a scan PDF found at the top into `3-scans/`. It shows the list of moves first and does nothing until confirmed. Moving `ExamScanner_outputs/` is safe because nothing in it stores a path. Moving keys is safe because a results folder does not refer back to its key. The one thing it should fix while it is there is the config's saved output folder, which should be ignored on load in favor of the folder the config file actually sits in, so a moved or tidied exam reprints in place; that change is worth making even if nothing else here is.
+For users who want an old folder tidied, a **Tidy exam folder…** command could move it into the new shape: print files and `images/` into `1-print/`, keys into `2-keys/`, a scan PDF found at the top into `3-scans/`, and `ExamScanner_outputs/` into `4-results/<scan name>/` (named after the scan it was made from when that scan is beside it, else after the exam). It shows the list of moves first and does nothing until confirmed. Moving `ExamScanner_outputs/` is safe because nothing in it stores a path. Moving keys is safe because a results folder does not refer back to its key. Whether to build it is still open.
+
+Whatever is decided about tidying, the config's saved output folder should be ignored on load in favor of the folder the config file actually sits in, so a moved exam reprints in place. That is a bug today, and worth fixing even if nothing else here is.
 
 ## Code sites to change
 
@@ -105,36 +142,32 @@ For users who want an old folder tidied, a **Tidy exam folder…** command (a bu
 
 `renderer.py`: no change; it already writes into the folder it is given and puts `images/` beside the HTML. `exam_key_writer.save_key` and `answer_sheet` likewise take a path.
 
-`scanner.py:155-166`: replace the fixed `self.path / 'ExamScanner_outputs'` with a call to a new `outputs.results_dir(scan_file)` that implements the `3-scans/` → `4-results/` rule and falls back to `ExamScanner_outputs/`. Everything below it already hangs off `self.outdir`.
+`outputs.py`: the stage-folder names as constants next to `APP_DATA`, and a new `results_dir(scan_files)` that returns `<exam>/4-results/<name>/` for a scan inside an exam's `3-scans/` (named after the PDF, the first JPG, or a wholly chosen subfolder) and `ExamScanner_outputs/` beside the scan otherwise. `artifact_dir` and `outdir_of` need no change, since they work from the results file's position. A `scan_results(folder)` helper lists the per-scan results folders under an exam folder or `4-results/`, newest first, for the Results tab.
 
-`outputs.py`: add `results_dir` and the stage-folder names as constants next to `APP_DATA`. `artifact_dir` and `outdir_of` need no change, since they work from the results file's position.
+`scanner.py:155-166`: take the scan as a list of files, and replace the fixed `self.path / 'ExamScanner_outputs'` with `outputs.results_dir(...)`. Everything below it already hangs off `self.outdir`. The `reuse_aligned` path reads `aligned/` from the same results folder, so it follows for free.
 
-`results_model.py:53` and `why_empty`: accept `4-results/` and an exam folder holding it; name both folder names in the message.
+`init_functions.filenames`: accept an explicit list of JPGs and use exactly those; keep the read-the-whole-folder behavior when given one JPG outside an exam's `3-scans/`.
 
-`gui.py`: an exam-folder attribute with a setter that saves `last_exam_folder`; `initialdir` on `_browse_key_file:607`, `button_browse_callback:730`, and `_browse_roster:615`; preload and save `last_roster`; the optional **Choose exam folder…** button; `gui.py:845` already opens the results tab on `scan.outdir`, so it follows the new folder for free.
+`gui.py`: an exam-folder attribute with a setter that saves `last_exam_folder`; `initialdir` on `_browse_key_file:607`, `button_browse_callback:730`, and `_browse_roster:615`; `button_browse_callback` to allow several files (`askopenfilenames`) and show "3 JPGs" or the PDF's page count; preload and save `last_roster`; the optional **Choose exam folder…** button; `gui.py:845` already opens the Results tab on `scan.outdir`, so it follows the per-scan folder for free.
 
-`results_tab.py:433`: `initialdir` from the exam folder; new title "Choose the exam folder or its results folder".
+`results_model.py:53` and `why_empty`: accept `4-results/<scan>/`, `4-results/`, and an exam folder; with several scans found, open the newest and return the list. `results_tab.py`: the **Scan** selector when the list has more than one entry; `_choose:433` gets `initialdir` from the exam folder and the title "Choose the exam folder or a results folder".
 
 `openQ.py:1894`, `:2091`, `:2351`, `:2957`: key editor and key builder dialogs open on `2-keys/` (save) and `3-scans/` (template image) of the current exam folder when there is one.
 
-`practical_build.default_outdir` and `practical_tab._show_summary`: `<Title>/1-print/` beside the source, plus an empty `<Title>/3-scans/`; `practical_tab._browse_output` unchanged.
+`practical_build.py`: `default_outdir` to return `<source folder>/<Title>/`; `build` to write form sheets, the combined stack, placards and setup guide to `1-print/`, the instructor key PDF and a copy of the source as `<Title>_key.md` to `2-keys/`, and to create `3-scans/`; the `-o` option names the exam folder. `practical_tab._show_summary` takes the new default, and `_on_build` sets the current exam folder.
 
 `ai_ocr.load_config`/`save_config`: no change in behavior; two new keys. The module name is now a misnomer for the app's settings file, which is a separate cleanup.
 
-`tools/make_demo_data.py`: build the demo folders in the new shape (it places scans in `scans/` beside the build today, which is the closest thing to a precedent in the repo).
+`tools/make_demo_data.py` and `tools/make_practical_test_stack.py`: build the demo folders in the new shape, with scans written into `3-scans/` (the demo already puts scans in a `scans/` folder beside the build, the closest precedent in the repo).
 
-Docs: `docs/building-exams.md` (output folder section), `docs/scanning-and-grading.md` (where to put the PDF), `docs/outputs.md` (folder name, and that old scans keep `ExamScanner_outputs/`), `docs/results.md` (what **Choose…** accepts), `docs/lab-practicals.md`, and the README's walkthrough.
+Docs: `docs/building-exams.md` (output folder section), `docs/scanning-and-grading.md` (where to put the PDF, makeups beside it, choosing several JPGs), `docs/outputs.md` (folder names, one per scan, and that loose scans keep `ExamScanner_outputs/`), `docs/results.md` (what **Choose…** accepts, the Scan selector), `docs/lab-practicals.md` (the new folder, and that the key is the copy in `2-keys/`), and the README's walkthrough.
 
-Tests: `test_build_tab_logic.py` (paths of build outputs, `previous_build_files` in both shapes), `test_results_model.py` and `test_results_tab.py` (opening both folder names), a new test for `outputs.results_dir`, and `test_practical_build.py` for the default folder. The test helpers that build `ExamScanner_outputs/` by hand can stay, since that folder name remains valid.
+Tests: `test_build_tab_logic.py` (paths of build outputs, `previous_build_files` in both shapes), `test_results_model.py` and `test_results_tab.py` (opening every accepted folder, several scans), new tests for `outputs.results_dir` (PDF, single JPG, chosen JPGs, chosen subfolder, outside an exam) and for `init_functions.filenames` with a list, `test_practical_build.py` for the stage folders and the key copy, and `test_practical_scan.py` for scanning against the copy. The test helpers that build `ExamScanner_outputs/` by hand can stay, since that folder name remains valid.
+
+Follow-on, not part of this change: offering to carry a key-level edit (key fix, credit, drop, points added) from one scan to the other scans of the same exam.
 
 ## Open questions for Brandon
 
-Whether `3-scans/` should be created empty by the build, or only documented. Creating it is what makes the location obvious, but an empty folder in every exam is clutter for exams that are never scanned.
-
-Whether to rename `ExamScanner_outputs/` to `4-results/` only inside an exam folder (this proposal) or everywhere. Everywhere is more consistent but changes what every existing user sees after their next scan of a loose PDF.
-
-Whether practicals should change. Their current `<Title>_practical/` folder already holds only printed materials; the gain is only consistency with written exams.
-
-Whether a makeup stack should be its own subfolder of `3-scans/` (this proposal) or a second PDF beside the first with results named after it. The subfolder rule is simpler to implement and to explain; a second PDF is what a user would do without reading anything.
+Whether to rename `ExamScanner_outputs/` to a stage name only inside an exam folder (this proposal) or everywhere. Everywhere is more consistent but changes what every existing user sees after their next scan of a loose PDF.
 
 Whether **Tidy exam folder…** is worth building, or old folders should simply stay as they are until their exams are retired.
