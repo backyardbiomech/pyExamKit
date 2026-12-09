@@ -44,21 +44,26 @@ Each exam gets a folder of its own, named after its title, and everything about 
 ```
 Title/
 ├── Title.exam.json     the exam's settings and the exam as printed
+├── 0-source/           the questions you wrote for this exam, and their images
 ├── 1-print/            the exams, PDFs, and answer sheet to print
 ├── 2-keys/             the keys to load on the Scan tab
 ├── 3-scans/            empty until the exam is given: put the scanned stack here
 └── 4-results/          one folder of grades for each scan in 3-scans/
 ```
 
+`0-source/` is for a source written for this exam only. Keep it and its images there, and the exam folder holds everything about the exam: it can be copied to next semester's course folder, or moved, and still build, because the config names the source relative to itself. A question bank you draw from for several exams is different: keep it in one bank folder for the course (such as `BIOL206/question_banks/`), outside any exam, and the config points at it there. A source in `0-source/` builds into the exam folder holding it, whatever the output folder says.
+
+The class roster belongs to neither: it is the same for every exam in a course that term, so keep one beside the exams (such as `BIOL206_F26/roster.csv`) rather than a copy in each exam folder. The Scan tab remembers the last roster you chose and loads it again, and Tidy never moves one.
+
 The Scan tab's and Results tab's file dialogs open in the right one of these, for whichever exam you last worked on. **Choose exam folder…** on the Scan tab loads the keys from `2-keys/` and, when one scan is waiting in `3-scans/`, the scan too. A makeup goes in `3-scans/` beside the main scan, as its own PDF or JPG, and its grades get their own folder in `4-results/` ([Outputs](outputs.md)).
 
 ### Starting a new exam
 
-**New exam…** asks for a title and where to put the exam, and makes the folder: the four stage folders, the config, and `Title_questions.md`, a question bank holding one example of each common question type. The bank opens in your editor and the tab is filled in to build from it, so the next steps are to replace the examples with your questions and click **Generate Exam**. A bank you share across exams can stay where it is instead: point the tab at it as usual, and the build still makes the exam folder.
+**New exam…** asks for a title and where to put the exam, and makes the folder: the stage folders, the config, and `0-source/Title_questions.md`, a question bank holding one example of each common question type. The bank opens in your editor and the tab is filled in to build from it, so the next steps are to replace the examples with your questions and click **Generate Exam**. A bank you share across exams can stay where it is instead: point the tab at it as usual, and the build still makes the exam folder.
 
 ### Tidying an old exam folder
 
-Exams built before the stage folders keep working as they are, and building one again writes into it the old way, so no exam is ever half in each layout. **Tidy exam folder…** moves one into the new layout: choose the exam's folder (the one holding `Title.exam.json`), and it lists every move it would make before making any. It also finds the scan PDF and the `ExamScanner_outputs` folder that sit beside an old exam folder, but only when the grades record that exam's title, so another exam's grades in the same place are left alone; anything it cannot place is listed for you to move by hand. Nothing is deleted or overwritten, your roster is never moved, and every move is written to `tidy_log.txt`. It does the same for an old lab practical folder ([Lab practicals](lab-practicals.md)), and for an `ExamScanner_outputs` folder on its own. The same command runs from the pyExamKit folder:
+Exams built before the stage folders keep working as they are, and building one again writes into it the old way, so no exam is ever half in each layout. **Tidy exam folder…** moves one into the new layout: choose the exam's folder (the one holding `Title.exam.json`), and it lists every move it would make before making any. It also finds the scan PDF and the `ExamScanner_outputs` folder that sit beside an old exam folder, but only when the grades record that exam's title, so another exam's grades in the same place are left alone; anything it cannot place is listed for you to move by hand. Nothing is deleted or overwritten, your roster is never moved, and every move is written to `tidy_log.txt`. An exam built from one source written for it (the **exact file** mode) also gets that source and the images it names moved into `0-source/`, and the config pointed at the new place. When the source sat in the folder holding the exam folder, as `FinalExam/BIOL206_Final.txt` beside `FinalExam/Final_Exam/`, and nothing else in that folder is an exam, the exam folder's contents move up a level, so `FinalExam/` itself becomes the exam folder; anything else there (a folder of scans, say) is listed and left at its top. You can choose either folder to tidy. A source another exam also builds from is left where it is, as a shared bank. It does the same for an old lab practical folder ([Lab practicals](lab-practicals.md)), and for an `ExamScanner_outputs` folder on its own. The same command runs from the pyExamKit folder:
 
 ```bash
 uv run python exam_folder.py tidy path/to/Title

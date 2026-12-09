@@ -374,6 +374,118 @@ class PracticalStagesTest(Tmp):
         self.assertFalse((old / '1-print').exists())
 
 
+SOURCE_TEXT = """MC
+image: cell.png
+1. Which structure is labeled?
+*A. the nucleus
+B. the membrane
+
+MC
+2. A question without a figure.
+*A. yes
+B. no
+"""
+
+
+class SourceTidyTest(Tmp):
+    """An exam built from a source written for it, nested as FinalExam/Final_Exam/:
+    the source and its images go into 0-source/, and FinalExam/ becomes the
+    exam folder."""
+
+    def built(self, home: Path, title: str = 'Final Exam') -> tuple[Path, Path]:
+        from exam_builder import BuildConfig, ExamBuilder
+        from exam_config import save_config
+        from renderer import safe_name
+        src = touch(home / 'BIOL206_Final.txt', SOURCE_TEXT)
+        touch(home / 'cell.png')
+        touch(home / 'unrelated.png')
+        config = BuildConfig(title=title, course='', num_versions=1, shuffle_questions=False,
+                             shuffle_answers=False, exact_file=src)
+        versions, _ = ExamBuilder().build(config)
+        e = home / safe_name(title)
+        for stage in ef.STAGES:
+            (e / stage).mkdir(parents=True, exist_ok=True)
+        touch(e / '1-print' / 'images' / 'cell.png')
+        touch(e / ef.TIDY_LOG, 'moved earlier\n')
+        save_config(config, home, e / f'{safe_name(title)}.exam.json', versions)
+        return e, src
+
+    def test_source_moves_in_and_the_folder_above_becomes_the_exam(self):
+        from exam_builder import ExamBuilder
+        from exam_config import load_config, load_versions
+        home = self.root / 'FinalExam'
+        e, src = self.built(home)
+        touch(home / 'FullClass' / 'scan.pdf')
+        touch(home / '.DS_Store')                       # made by macOS in both folders
+        touch(e / '.DS_Store')
+        plan = ef.plan_tidy(home)                       # the folder holding it will do
+        self.assertEqual(plan.folder, home)
+        self.assertEqual(plan.lift, (e, home))
+        self.assertIn('Move  FinalExam/BIOL206_Final.txt', plan.describe())
+        self.assertTrue(any(w.startswith('FullClass/') for w in plan.skipped))
+        self.assertEqual(ef.apply_tidy(plan), [])
+        self.assertFalse(e.exists())
+        self.assertTrue((home / '0-source' / 'BIOL206_Final.txt').exists())
+        self.assertTrue((home / '0-source' / 'cell.png').exists())
+        self.assertTrue((home / 'unrelated.png').exists())          # not named by the source
+        self.assertTrue((home / 'FullClass' / 'scan.pdf').exists())
+        for stage in ef.STAGES:
+            self.assertTrue((home / stage).is_dir(), stage)
+        log = (home / ef.TIDY_LOG).read_text()
+        self.assertTrue(log.startswith('moved earlier'))
+        self.assertIn('up into', log)
+        # The config now names the source relative to itself and still builds
+        cfg = home / 'Final_Exam.exam.json'
+        saved = json.loads(cfg.read_text())
+        self.assertEqual(saved['exact_file'], '0-source/BIOL206_Final.txt')
+        config, folder = load_config(cfg)
+        self.assertEqual(config.exact_file, home / '0-source' / 'BIOL206_Final.txt')
+        self.assertEqual(folder.resolve(), self.root)
+        self.assertEqual(len(ExamBuilder().build(config)[0][0].questions), 2)
+        # A reprint finds the images where the source now is
+        self.assertEqual(load_versions(cfg)[0].source_folder, home / '0-source')
+        # And a build from it writes here, not into a new nested folder
+        from build_tab import build_folder
+        self.assertEqual(build_folder(str(folder), config.title, config.exact_file), home)
+        # Tidying again finds nothing to do
+        self.assertTrue(ef.plan_tidy(home).empty)
+
+    def test_no_move_up_when_another_exam_shares_the_folder(self):
+        home = self.root / 'exams'
+        e, _ = self.built(home)
+        exam(home, 'Midterm')
+        plan = ef.plan_tidy(e)
+        self.assertIsNone(plan.lift)
+        self.assertEqual(ef.apply_tidy(plan), [])
+        self.assertTrue((e / '0-source' / 'BIOL206_Final.txt').exists())
+        self.assertEqual(json.loads((e / 'Final_Exam.exam.json').read_text())['exact_file'],
+                         '0-source/BIOL206_Final.txt')
+
+    def test_a_source_two_exams_build_from_stays_put(self):
+        home = self.root / 'exams'
+        e, src = self.built(home)
+        other = home / 'Makeup'
+        other.mkdir()
+        cfg = json.loads((e / 'Final_Exam.exam.json').read_text())
+        cfg['exact_file'] = str(src)
+        touch(other / 'Makeup.exam.json', json.dumps(cfg))
+        plan = ef.plan_tidy(e)
+        self.assertFalse(any(s == src for s, _ in plan.moves))
+        self.assertTrue(any('another exam builds from it' in w for w in plan.skipped))
+
+    def test_a_shared_bank_elsewhere_is_left_alone(self):
+        e, _ = self.built(self.root / 'FinalExam')
+        bank = touch(self.root / 'banks' / 'skin.md', SOURCE_TEXT)
+        cfg_path = e / 'Final_Exam.exam.json'
+        cfg = json.loads(cfg_path.read_text())
+        cfg['exact_file'] = str(bank)
+        cfg_path.write_text(json.dumps(cfg))
+        plan = ef.plan_tidy(e)
+        self.assertIsNone(plan.lift)
+        self.assertIsNone(plan.repoint)
+        self.assertTrue(plan.empty)
+
+
 class NewExamTest(Tmp):
     def test_a_new_written_exam_builds_from_its_starter_bank(self):
         from exam_builder import ExamBuilder
@@ -382,13 +494,39 @@ class NewExamTest(Tmp):
         self.assertEqual(e, self.root / 'Exam_3')
         for stage in ef.STAGES:
             self.assertTrue((e / stage).is_dir(), stage)
-        self.assertEqual(bank, e / 'Exam_3_questions.md')
+        self.assertEqual(bank, e / '0-source' / 'Exam_3_questions.md')
         self.assertIn('Exam 3', bank.read_text())
         config, folder = load_config(e / 'Exam_3.exam.json')
         self.assertEqual((config.title, config.exact_file, folder), ('Exam 3', bank, self.root))
         versions, warnings = ExamBuilder().build(config)
         self.assertEqual(warnings, [])
         self.assertEqual(len(versions[0].questions), 4)
+        # The config names the source relative to itself, and Build writes
+        # beside 0-source/ rather than into a folder of its own
+        import json
+        from build_tab import build_folder, config_file
+        saved = json.loads((e / 'Exam_3.exam.json').read_text())
+        self.assertEqual(saved['exact_file'], '0-source/Exam_3_questions.md')
+        self.assertEqual(build_folder(str(self.root), 'Exam 3', bank), e)
+        self.assertEqual(config_file(str(self.root), 'Exam 3', bank), e / 'Exam_3.exam.json')
+
+    def test_a_new_exam_still_builds_after_its_folder_moves(self):
+        from exam_builder import ExamBuilder
+        from exam_config import load_config, load_versions, save_config
+        e, bank = ef.create(self.root, 'Exam 3')
+        config, folder = load_config(e / 'Exam_3.exam.json')
+        versions, _ = ExamBuilder().build(config)
+        save_config(config, folder, e / 'Exam_3.exam.json', versions)
+        moved = self.root / 'Spring' / 'Exam_3'
+        moved.parent.mkdir()
+        e.rename(moved)
+        config, folder = load_config(moved / 'Exam_3.exam.json')
+        self.assertEqual(config.exact_file, moved / '0-source' / 'Exam_3_questions.md')
+        self.assertEqual(folder.resolve(), moved.parent.resolve())
+        self.assertTrue(ExamBuilder().build(config)[0])
+        # A reprint finds its images where the source now is
+        self.assertEqual(load_versions(moved / 'Exam_3.exam.json')[0].source_folder,
+                         moved / '0-source')
 
     def test_a_new_practical_builds_into_its_own_folder(self):
         import practical
@@ -402,6 +540,16 @@ class NewExamTest(Tmp):
         practical_build.build(p, e, logo=None)
         self.assertTrue((e / '1-print' / 'Lab_Practical_2_placards.pdf').exists())
         self.assertTrue((e / '2-keys' / 'Lab_Practical_2_key.md').exists())
+        self.assertEqual(source, e / '0-source' / 'Lab_Practical_2.md')
+        self.assertTrue((e / '0-source' / 'images').is_dir())
+        # The key copy names its source relative to itself, so the link that
+        # sends accepted answers back survives the folder moving
+        key = e / '2-keys' / 'Lab_Practical_2_key.md'
+        self.assertIn('Key copy of ../0-source/Lab_Practical_2.md', key.read_text())
+        moved = self.root / 'moved'
+        e.rename(moved)
+        self.assertEqual(practical.source_of(moved / '2-keys' / 'Lab_Practical_2_key.md'),
+                         (moved / '0-source' / 'Lab_Practical_2.md').resolve())
 
     def test_never_into_a_folder_that_holds_something(self):
         touch(self.root / 'Exam_3' / 'notes.txt')

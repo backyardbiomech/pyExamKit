@@ -452,17 +452,19 @@ def build(p: practical.Practical, outdir: Path, students: int = 0,
     if not flat:
         key = keys_dir / f'{stem}_key.md'
         if p.path and Path(p.path).resolve() != key.resolve():
-            key.write_text(practical.key_copy_text(p.path), encoding='utf-8')
+            key.write_text(practical.key_copy_text(p.path, key), encoding='utf-8')
             written.append(key)
         (outdir / exam_folder.SCANS).mkdir(exist_ok=True)
     return written, b.warnings
 
 
 def default_outdir(p: practical.Practical) -> Path:
-    """The practical's exam folder, named for its title: beside its source,
-    or the folder holding the source when that already is the exam folder
-    (as New practical makes it)."""
+    """The practical's exam folder: the one holding the source's 0-source/
+    (as New practical makes it), the folder holding the source when that
+    already is the exam folder, or else one named for its title beside it."""
     base = p.path.parent if p.path else Path.cwd()
+    if base.name == exam_folder.SOURCE:
+        return base.parent
     if base.name == safe_name(p.title) and exam_folder.is_exam_folder(base):
         return base
     return base / safe_name(p.title)

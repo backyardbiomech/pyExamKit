@@ -81,27 +81,29 @@ def compute_pool_totals(rows: list[dict], default_points: float) -> tuple[int, f
     return total_count, total_pts
 
 
-def build_folder(output_folder: str, title: str) -> Path:
-    """The exam folder one build writes into: the chosen folder, then the exam title."""
-    return Path(output_folder) / safe_name(title.strip())
+def build_folder(output_folder: str, title: str, source=None) -> Path:
+    """The exam folder one build writes into: the one holding the source's
+    0-source/ when the source was written for this exam, else the chosen
+    folder, then the exam title."""
+    return exam_folder.exam_of_source(source) or Path(output_folder) / safe_name(title.strip())
 
 
-def stage_dirs(output_folder: str, title: str) -> tuple[Path, Path]:
+def stage_dirs(output_folder: str, title: str, source=None) -> tuple[Path, Path]:
     """(where the printed files go, where the keys go) for a build: 1-print/
     and 2-keys/ of the exam folder, or the exam folder itself for an exam
     built before stage folders, so one exam is never half in each layout."""
-    exam = build_folder(output_folder, title)
+    exam = build_folder(output_folder, title, source)
     if exam_folder.is_flat_build(exam):
         return exam, exam
     return exam / exam_folder.PRINT, exam / exam_folder.KEYS
 
 
-def config_file(output_folder: str, title: str) -> Path:
+def config_file(output_folder: str, title: str, source=None) -> Path:
     """The .exam.json a build writes, which records the exam as printed."""
-    return build_folder(output_folder, title) / f'{safe_name(title.strip())}.exam.json'
+    return build_folder(output_folder, title, source) / f'{safe_name(title.strip())}.exam.json'
 
 
-def previous_build_files(output_folder: str, title: str) -> list[Path]:
+def previous_build_files(output_folder: str, title: str, source=None) -> list[Path]:
     """The files an earlier build under this title left: exams, PDFs, markdown, keys, config.
 
     Removed before a replacing build, so a version the new build doesn't
@@ -109,7 +111,7 @@ def previous_build_files(output_folder: str, title: str) -> list[Path]:
     against by mistake. images/ is left alone: it may be a bank's own
     folder, and the renderer never overwrites an image in it.
     """
-    folder = build_folder(output_folder, title)
+    folder = build_folder(output_folder, title, source)
     stem = safe_name(title.strip())
     # Both layouts, so a build that switches from one to the other cannot
     # leave an old key behind to be scanned against
@@ -119,7 +121,7 @@ def previous_build_files(output_folder: str, title: str) -> list[Path]:
                                f'{stem}_v?.md', f'{stem}_v?_key.csv',
                                f'{stem}_answer_sheet.pdf', f'{stem}_v?_answer_sheet.pdf')
              for d in where for p in d.glob(pattern)}
-    config = config_file(output_folder, title)
+    config = config_file(output_folder, title, source)
     return sorted(found | ({config} if config.exists() else set()))
 
 
@@ -886,11 +888,15 @@ class BuildExamUI(ctk.CTkFrame):
         )
         # Each build gets its own folder, so its images/ can never be a bank's own
         # images/ folder. The config still records the parent, which is the field.
-        output_path = build_folder(output_folder, config.title)
+        # A source written for this exam (in an exam folder's 0-source/)
+        # builds into that exam folder; a shared bank builds into
+        # <output folder>/<title>/
+        source = config.exact_file if not config.pools else None
+        output_path = build_folder(output_folder, config.title, source)
         # Decided before an old build is deleted, since its files are what
         # mark an exam folder as built flat
-        print_path, keys_path = stage_dirs(output_folder, config.title)
-        if not reprint and config_file(output_folder, config.title).exists():
+        print_path, keys_path = stage_dirs(output_folder, config.title, source)
+        if not reprint and config_file(output_folder, config.title, source).exists():
             if not messagebox.askyesno(
                     'Replace existing exam?',
                     f"An exam titled '{config.title}' was already built in\n{output_path}\n\n"
@@ -900,7 +906,7 @@ class BuildExamUI(ctk.CTkFrame):
                     icon='warning', default='no', parent=self):
                 self.log_fn('Build cancelled; the existing exam was left as it is.')
                 return
-            for old in previous_build_files(output_folder, config.title):
+            for old in previous_build_files(output_folder, config.title, source):
                 old.unlink()
             self.log_fn(f'Deleted the previous build of {config.title}.')
 
@@ -957,7 +963,7 @@ class BuildExamUI(ctk.CTkFrame):
 
             # The config records the exam as printed, which is the only way to
             # reprint it later with the same keys, so a failed save is logged.
-            config_path = config_file(output_folder, config.title)
+            config_path = config_file(output_folder, config.title, source)
             try:
                 save_config(config, Path(output_folder), config_path, versions)
                 self.log_fn(f'    Config → {config_path.name}')

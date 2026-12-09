@@ -18,6 +18,27 @@ from models import Answer, Dropdown, ExamVersion, MatchLeft, MatchRight, OrderIt
 _SCHEMA_VERSION = 1
 
 
+def _stored(path, base: Path) -> str | None:
+    """A path as the config keeps it: relative to the config's own folder
+    when it is inside it (a source in 0-source/), so the exam folder can be
+    moved or copied and still build; absolute otherwise (a shared bank)."""
+    if path is None:
+        return None
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(base.resolve()).as_posix() if p.is_absolute() else str(p)
+    except ValueError:
+        return str(p)
+
+
+def _restored(text, base: Path) -> Path | None:
+    """The reverse of _stored: a relative path is the config's folder's."""
+    if not text:
+        return None
+    p = Path(text)
+    return p if p.is_absolute() else base / p
+
+
 def save_config(config: BuildConfig, output_folder: Path, dest: Path,
                 versions: list[ExamVersion] | None = None) -> None:
     """Serialize config + output_folder to a JSON file at dest.
@@ -27,9 +48,10 @@ def save_config(config: BuildConfig, output_folder: Path, dest: Path,
     stored rather than a random seed because a seed only reproduces an exam
     until a bank file is edited. load_versions reads it back.
     """
+    base = dest.parent
     pools_data = [
         {
-            "filepath": str(p.filepath),
+            "filepath": _stored(p.filepath, base),
             "count": p.count,
             "points": p.points,
         }
@@ -48,30 +70,30 @@ def save_config(config: BuildConfig, output_folder: Path, dest: Path,
         "default_points": config.default_points,
         "font_size": config.font_size,
         "source_mode": "pools" if config.pools else "exact",
-        "exact_file": str(config.exact_file) if config.exact_file else None,
+        "exact_file": _stored(config.exact_file, base),
         "pools": pools_data,
         "output_folder": str(output_folder),
     }
     if versions:
-        data["versions"] = [_version_to_dict(v) for v in versions]
+        data["versions"] = [_version_to_dict(v, base) for v in versions]
     dest.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def load_config(path: Path) -> tuple[BuildConfig, Path]:
     """Load a previously saved config file. Returns (BuildConfig, output_folder)."""
     data = json.loads(path.read_text(encoding="utf-8"))
+    base = path.parent
 
     pools = [
         PoolConfig(
-            filepath=Path(p["filepath"]),
+            filepath=_restored(p["filepath"], base),
             count=p["count"],
             points=p.get("points"),
         )
         for p in data.get("pools", [])
     ]
 
-    exact_file_str = data.get("exact_file")
-    exact_file = Path(exact_file_str) if exact_file_str else None
+    exact_file = _restored(data.get("exact_file"), base)
 
     # A config saved before the font size setting existed has no font_size key.
     font_size = data.get("font_size", "medium")
@@ -100,41 +122,46 @@ def load_config(path: Path) -> tuple[BuildConfig, Path]:
     stem = safe_name(config.title.strip())
     if path.name == f"{stem}.exam.json" and path.parent.name == stem:
         output_folder = path.resolve().parent.parent
+    # A source in the exam's own 0-source/ decides the exam folder; the
+    # output folder is then just the folder holding it
+    if exact_file is not None and exact_file.parent.name == "0-source" \
+            and exact_file.parent.parent.resolve() == path.parent.resolve():
+        output_folder = path.resolve().parent.parent
     return config, output_folder
 
 
 def load_versions(path: Path) -> list[ExamVersion]:
     """The exam recorded by save_config, or [] if the file holds settings only."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [_version_from_dict(v) for v in data.get("versions", [])]
+    return [_version_from_dict(v, path.parent) for v in data.get("versions", [])]
 
 
-def _version_to_dict(version: ExamVersion) -> dict:
+def _version_to_dict(version: ExamVersion, base: Path) -> dict:
     questions = []
     for q in version.questions:
         q_data = asdict(q)
-        q_data["source_folder"] = str(q.source_folder) if q.source_folder else None
+        q_data["source_folder"] = _stored(q.source_folder, base)
         questions.append(q_data)
     return {
         "title": version.title,
         "course": version.course,
         "version_num": version.version_num,
-        "source_folder": str(version.source_folder),
+        "source_folder": _stored(version.source_folder, base),
         "questions": questions,
     }
 
 
-def _version_from_dict(data: dict) -> ExamVersion:
+def _version_from_dict(data: dict, base: Path) -> ExamVersion:
     return ExamVersion(
         title=data["title"],
         course=data["course"],
         version_num=data["version_num"],
-        questions=[_question_from_dict(q) for q in data["questions"]],
-        source_folder=Path(data["source_folder"]),
+        questions=[_question_from_dict(q, base) for q in data["questions"]],
+        source_folder=_restored(data["source_folder"], base) or Path('.'),
     )
 
 
-def _question_from_dict(data: dict) -> Question:
+def _question_from_dict(data: dict, base: Path) -> Question:
     return Question(
         q_type=data["q_type"],
         text=data["text"],
@@ -149,7 +176,7 @@ def _question_from_dict(data: dict) -> Question:
         image_paths=data["image_paths"],
         points=data["points"],
         source_text=data["source_text"],
-        source_folder=Path(data["source_folder"]) if data["source_folder"] else None,
+        source_folder=_restored(data["source_folder"], base),
         # An exam saved before questions recorded their place in the bank has none
         source_id=data.get("source_id", ""),
     )

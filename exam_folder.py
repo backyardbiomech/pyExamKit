@@ -6,12 +6,15 @@ into it. docs/dev/folder-layout-proposal.md records why it looks this way.
 
     Exam_1/
     ├── Exam_1.exam.json     the config: what Load Config opens (written exams)
+    ├── 0-source/            what you write for this exam only, with its images
     ├── 1-print/             what goes to the copier, and what it is made from
     ├── 2-keys/              what the Scan tab loads as the key
     ├── 3-scans/             every stack for the exam: the main scan, a makeup
     └── 4-results/<scan>/    one results folder per scan file, named after it
 
-A scan anywhere else writes ExamScanner_outputs/<scan>/ beside itself. A
+A question bank shared by several exams stays outside, in its own folder,
+and the config points at it. A scan anywhere else writes
+ExamScanner_outputs/<scan>/ beside itself. A
 folder an older version left flat (Exam_1/ holding every file at its top, an
 ExamScanner_outputs/ with app_data/ directly inside) keeps being written flat,
 so no folder is ever half in each shape; tidy() converts one.
@@ -30,8 +33,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+SOURCE = '0-source'
 PRINT, KEYS, SCANS, RESULTS = '1-print', '2-keys', '3-scans', '4-results'
-STAGES = (PRINT, KEYS, SCANS, RESULTS)
+STAGES = (PRINT, KEYS, SCANS, RESULTS)       # made for every exam; SOURCE only when used
 LOOSE_RESULTS = 'ExamScanner_outputs'
 APP_DATA = 'app_data'           # same as outputs.APP_DATA; outputs imports pandas
 TIDY_LOG = 'tidy_log.txt'
@@ -67,6 +71,15 @@ def is_flat_build(exam) -> bool:
     the top of the exam folder. A rebuild keeps writing there."""
     e = Path(exam)
     return any(e.glob('*_v?_key.csv')) or any(e.glob('*_v?.html'))
+
+
+def exam_of_source(source) -> Path | None:
+    """The exam folder a source written for one exam belongs to: the folder
+    holding its 0-source/. None for a source anywhere else (a shared bank)."""
+    if not source:
+        return None
+    folder = Path(source).expanduser().parent
+    return folder.parent if folder.name == SOURCE else None
 
 
 def has_results(folder) -> bool:
@@ -252,7 +265,8 @@ def create(location, title: str, practical: bool = False) -> tuple[Path, Path]:
     """Make an exam folder for `title` inside `location`, with its stage
     folders and a starter source file to write the questions in.
 
-    A written exam gets <Title>_questions.md, a bank of example questions,
+    The starter goes in 0-source/, since it is written for this exam. A
+    written exam gets <Title>_questions.md, a bank of example questions,
     and a config naming it as the exam's source, so Load Config (or the
     Build Exam tab, which New exam fills in) is ready to build. A practical
     gets <Title>.md, a source with two example stations, and an images/
@@ -270,12 +284,14 @@ def create(location, title: str, practical: bool = False) -> tuple[Path, Path]:
     for stage in STAGES:
         (exam / stage).mkdir(parents=True, exist_ok=True)
     stem = safe_name(title)
+    source = exam / SOURCE
+    source.mkdir(exist_ok=True)
     if practical:
-        starter = exam / f'{stem}.md'
+        starter = source / f'{stem}.md'
         text = (TEMPLATES / 'new_practical.md').read_text(encoding='utf-8')
-        (exam / 'images').mkdir(exist_ok=True)
+        (source / 'images').mkdir(exist_ok=True)
     else:
-        starter = exam / f'{stem}_questions.md'
+        starter = source / f'{stem}_questions.md'
         text = (TEMPLATES / 'new_exam_questions.md').read_text(encoding='utf-8')
     starter.write_text(text.replace('{{title}}', title), encoding='utf-8')
     if not practical:
@@ -298,10 +314,16 @@ class Plan:
     copies: list[tuple[Path, Path]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)      # found, not moved, and why
     rename: tuple[Path, Path] | None = None               # <Title>_practical/ → <Title>/
+    # The exam folder's contents moved up into the folder holding it, which
+    # then is the exam folder: (exam folder, folder holding it)
+    lift: tuple[Path, Path] | None = None
+    # The config's paths pointed at the source's new place, after every move:
+    # (config as it ends up, source's old folder, source's new folder)
+    repoint: tuple[Path, Path, Path] | None = None
 
     @property
     def empty(self) -> bool:
-        return not (self.moves or self.makes or self.copies or self.rename)
+        return not (self.moves or self.makes or self.copies or self.rename or self.lift)
 
     def describe(self) -> str:
         lines = []
@@ -320,6 +342,12 @@ class Plan:
             lines.append(f'Copy  {rel(src)}  →  {rel(dst)}')
         if self.rename:
             lines.append(f'Then rename {self.rename[0].name}/ to {self.rename[1].name}/')
+        if self.lift:
+            lines.append(f'Then move everything in {self.lift[0].name}/ up into '
+                         f'{self.lift[1].name}/, which becomes the exam folder, and remove '
+                         f'the empty {self.lift[0].name}/')
+        if self.repoint:
+            lines.append(f'Then point {self.repoint[0].name} at the source in {SOURCE}/')
         for why in self.skipped:
             lines.append(f'Leave {why}')
         return '\n'.join(lines) if lines else 'Nothing to tidy: the folder is already in shape.'
@@ -409,7 +437,86 @@ def _plan_written(exam: Path, config: Path) -> Plan:
     _claim_outputs(plan, parent, title, siblings, exam)
     _claim_outputs(plan, exam, title, [title], exam)
     _make_missing_stages(plan, exam)
+    _plan_source(plan, exam, config)
     return plan
+
+
+def _config_source(config: Path) -> Path | None:
+    """The one source an exact-mode config builds from, None for pools."""
+    try:
+        data = json.loads(config.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if data.get('pools') or not data.get('exact_file'):
+        return None
+    p = Path(data['exact_file'])
+    return p if p.is_absolute() else config.parent / p
+
+
+def _source_images(source: Path) -> list[Path]:
+    """The image files a written exam's source names, as they sit beside it."""
+    from parser import parse_file
+    try:
+        questions, _ = parse_file(source)
+    except Exception:
+        return []
+    named = set()
+    for q in questions:
+        named.update(q.image_paths)
+        named.update(a.image_path for a in q.answers if a.image_path)
+    return sorted(source.parent / n for n in named if (source.parent / n).is_file())
+
+
+def _plan_source(plan: Plan, exam: Path, config: Path) -> None:
+    """A source written for this exam alone, beside its folder or at its top,
+    goes into 0-source/ with the images it names. When it sat in the folder
+    holding the exam and nothing else there is an exam, that folder becomes
+    the exam folder (plan.lift), ending FinalExam/Final_Exam/ nesting."""
+    source = _config_source(config)
+    if source is None or not source.is_file():
+        return
+    source = source.resolve()
+    home = source.parent
+    if home.name == SOURCE or home not in (exam.resolve(), exam.parent.resolve()):
+        return              # already in place, or a bank kept elsewhere
+    others = [c for c in home.glob('*.exam.json') if c.resolve() != config.resolve()] + \
+             [c for c in home.glob('*/*.exam.json') if c.resolve() != config.resolve()]
+    if any(_config_source(c) and _config_source(c).resolve() == source for c in others):
+        plan.skipped.append(f'{source.name}: another exam builds from it too, so it stays '
+                            'where it is, as a shared bank.')
+        return
+    dest = exam / SOURCE
+    plan.moves.append((source, dest / source.name))
+    printed_images = exam / 'images'
+    for img in _source_images(source):
+        rel = img.relative_to(home)
+        if home == exam.resolve() and printed_images.resolve() in img.parents:
+            plan.copies.append((img, dest / rel))     # its folder goes to 1-print/
+        else:
+            plan.moves.append((img, dest / rel))
+    lifting = (home == exam.parent.resolve()
+               and not any(is_exam_folder(d) for d in home.iterdir()
+                           if d.is_dir() and d.resolve() != exam.resolve()))
+    if lifting:
+        clash = [p.name for p in exam.iterdir() if p.name != TIDY_LOG
+                 and not p.name.startswith('.')
+                 and (home / p.name).exists() and (home / p.name).resolve() != exam.resolve()]
+        if clash:
+            plan.skipped.append(f'moving {exam.name}/ up into {home.name}/: '
+                                f'{", ".join(clash)} is in both.')
+            lifting = False
+    if lifting:
+        plan.lift = (exam, home)
+        plan.folder = home
+        moving = {s.resolve() for s, _ in plan.moves}
+        for p in sorted(home.iterdir()):
+            if p.resolve() == exam.resolve() or p.resolve() in moving or p.name.startswith('.'):
+                continue
+            plan.skipped.append(f'{p.name}{"/" if p.is_dir() else ""}: not part of the build; '
+                                'it stays at the top of the exam folder. Scans belong in '
+                                f'{SCANS}/.')
+    final = (home if lifting else exam) / config.name
+    plan.repoint = (final, home, (home if lifting else exam) / SOURCE)
 
 
 def _plan_practical(old: Path) -> Plan:
@@ -486,6 +593,10 @@ def plan_tidy(folder, scan_name: str = '') -> Plan:
     configs = sorted(f.glob('*.exam.json'))
     if configs:
         return _plan_written(f, configs[0])
+    # The folder the exam was built in (FinalExam/ holding Final_Exam/)
+    inner = sorted(f.glob('*/*.exam.json'))
+    if len(inner) == 1:
+        return _plan_written(inner[0].parent, inner[0])
     if any(f.glob('*_form_*.pdf')):
         return _plan_practical(f)
     if f.name == LOOSE_RESULTS or has_results(f):
@@ -515,7 +626,9 @@ def apply_tidy(plan: Plan) -> list[str]:
         if not _movable(src):
             raise OSError(f'{src} cannot be moved; is it open in another program? '
                           'Nothing was moved.')
-    log = (plan.rename[0] if plan.rename else plan.folder) / TIDY_LOG
+    # Logged where the moves happen; a folder about to move up carries its log
+    log = (plan.rename[0] if plan.rename else plan.lift[0] if plan.lift
+           else plan.folder) / TIDY_LOG
 
     def note(line: str):
         with open(log, 'a', encoding='utf-8') as fh:
@@ -531,17 +644,72 @@ def apply_tidy(plan: Plan) -> list[str]:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.name.endswith('_key.md'):
             import practical
-            dst.write_text(practical.key_copy_text(src), encoding='utf-8')
+            dst.write_text(practical.key_copy_text(src, dst), encoding='utf-8')
         else:
             shutil.copy2(src, dst)
         note(f'copied {src} -> {dst}')
     for d in plan.makes:
         d.mkdir(parents=True, exist_ok=True)
+    if plan.lift:
+        exam, home = plan.lift
+        clash = [p.name for p in exam.iterdir() if (home / p.name).exists()
+                 and p.name != TIDY_LOG and not p.name.startswith('.')]
+        if clash:
+            problems.append(f'{exam.name}/ was not moved up: {", ".join(clash)} is already in '
+                            f'{home.name}/')
+        else:
+            for p in sorted(exam.iterdir()):
+                if p.name.startswith('.') and (home / p.name).exists():
+                    # A hidden file the system makes in every folder (.DS_Store)
+                    p.unlink() if p.is_file() else shutil.rmtree(p)
+                    continue
+                if p.name == TIDY_LOG and (home / TIDY_LOG).exists():
+                    # One log: an earlier tidy's at the top, then this one's
+                    with open(home / TIDY_LOG, 'a', encoding='utf-8') as fh:
+                        fh.write(p.read_text(encoding='utf-8'))
+                    p.unlink()
+                    continue
+                shutil.move(str(p), str(home / p.name))
+            exam.rmdir()
+            log = home / TIDY_LOG
+            note(f'moved the contents of {exam} up into {home}')
+    if plan.repoint:
+        config, old, new = plan.repoint
+        if not config.exists():         # the move up did not happen
+            config = plan.lift[0] / config.name if plan.lift else config
+            new = config.parent / SOURCE
+        _repoint(config, old, new)
+        note(f'pointed {config.name} at {new}')
     if plan.rename:
         old, new = plan.rename
         note(f'renamed {old} -> {new}')
         old.rename(new)
     return problems
+
+
+def _repoint(config: Path, old: Path, new: Path) -> None:
+    """Rewrite a config's paths into the source's old folder to its new
+    one, stored relative to the config as a build now saves them."""
+    from exam_config import _stored
+    data = json.loads(config.read_text(encoding='utf-8'))
+    old = old.resolve()
+
+    def moved(text):
+        # A relative path is already the config's own, and still right
+        if not text or not Path(text).is_absolute():
+            return text
+        try:
+            rest = Path(text).resolve().relative_to(old)
+        except ValueError:
+            return text             # somewhere else: a shared bank
+        return _stored(new / rest, config.parent)
+    data['exact_file'] = moved(data.get('exact_file'))
+    data['output_folder'] = str(config.parent.parent)
+    for v in data.get('versions', []):
+        v['source_folder'] = moved(v.get('source_folder'))
+        for q in v.get('questions', []):
+            q['source_folder'] = moved(q.get('source_folder'))
+    config.write_text(json.dumps(data, indent=2), encoding='utf-8')
 
 
 def _movable(path: Path) -> bool:
