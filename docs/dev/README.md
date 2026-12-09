@@ -5,6 +5,7 @@ These document why parts of pyExamKit are built the way they are. They are aimed
 Each is dated and reflects what was true when it was written. Where one describes a decision that has since been made and implemented, it stays as the record of the reasoning rather than being rewritten into the present tense.
 
 - [answer-sheet-redesign.md](answer-sheet-redesign.md) — the generated answer sheet, the adaptive bubble reader that replaced the single darkness threshold, and roster matching by ID.
+- [folder-layout-proposal.md](folder-layout-proposal.md): a proposal, not yet decided, to lay out each exam folder by stage (print, keys, scans, results), with every file dialog opening in the stage it reads from and old folders still loading.
 - [grouped-answer-rows.md](grouped-answer-rows.md) — why a built sheet moves its gaps to keep each ordering, matching, and dropdown question's rows together, how the key carries the row positions, and why those questions are pinned across versions.
 - [lab-practicals.md](lab-practicals.md) — lab practicals built from one markdown source that is also the key: stations with questions A to D, form sheets that print their form as squares, and grading every form in one stack.
 - [ordering-matching-spec.md](ordering-matching-spec.md) — how ordering and matching questions map onto a six-bubble answer sheet: the slot model they share with multiple dropdown questions, the trimming rules, and how points are divided across a question group.
