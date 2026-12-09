@@ -160,14 +160,18 @@ def set_aside(outdir, when: str | None = None) -> list[Path]:
 
 
 def record(outdir, marks: list[dict] | None = None, version: str | None = None,
-           rows: dict | None = None) -> None:
-    """Add flagged marks ({scan, field, label, bubbles, page}) or one version's
-    {results row: scan row} to alerts.json."""
+           rows: dict | None = None, grids: dict | None = None) -> None:
+    """Add to alerts.json: flagged marks ({scan, field, label, bubbles,
+    page}); one version's {results row: scan row}; or each scan row's
+    question grid, {scan: {code, columns}}, so any alert on it can be cut
+    out, a NO ANSWER included."""
     data = _recorded(outdir)
     if marks:
         data.setdefault('marks', []).extend(marks)
     if rows is not None:
         data.setdefault('scan_rows', {})[version or ''] = {str(k): int(v) for k, v in rows.items()}
+    if grids:
+        data.setdefault('grids', {}).update({str(k): v for k, v in grids.items()})
     path = _app_data(outdir) / ALERTS_JSON
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=1), encoding='utf-8')
@@ -211,23 +215,35 @@ def page_path(outdir, a: Alert, pps: int = 1) -> Path | None:
     return p if p.exists() else None
 
 
-def bubble_row(a: Alert, gray=None) -> list:
+def bubble_row(a: Alert, gray=None, outdir=None) -> list:
     """The alert's row of bubbles as [(label, x, y)] on the aligned page:
-    recorded, or found by reading the page's layout. [] when neither works,
-    as on a sheet whose rows were grouped for one exam."""
+    recorded with the alert, or from the sheet's grid as the scan recorded
+    it, or from reading the page's layout. [] when none of these works: a
+    sheet whose rows were grouped for one exam, scanned before the grids
+    were recorded, has its grid only in the key."""
     if a.bubbles:
         return [tuple(b) for b in a.bubbles]
-    if not a.field or gray is None:
+    if not a.field:
         return []
     import sheet_layout
-    layout = sheet_layout.detect_layout(gray)
-    if layout is sheet_layout.V2_KEYED:
+    data = _recorded(outdir) if outdir is not None else {}
+    grid = data.get('grids', {}).get(str(a.scan)) if a.scan is not None else None
+    if grid:
+        layout = (sheet_layout.keyed_layout(grid['columns']) if grid.get('columns')
+                  else sheet_layout.LAYOUTS.get(grid.get('code'), sheet_layout.CLASSIC))
+    elif gray is None:
         return []
-    layout = sheet_layout.with_id_length(layout, gray)
+    else:
+        layout = sheet_layout.detect_layout(gray)
+        if layout is sheet_layout.V2_KEYED:
+            return []
+    if gray is not None:
+        layout = sheet_layout.with_id_length(layout, gray)
     for rows in (layout.questions, layout.id_digits, layout.name_rows, layout.version):
         if a.field in rows:
             return list(rows[a.field])
     return []
+
 
 
 def crop(image, row: list, label: str = '', context: int = 2):

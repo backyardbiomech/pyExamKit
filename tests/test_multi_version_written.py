@@ -128,6 +128,13 @@ class TestMultiVersionWritten(unittest.TestCase):
         df = pd.read_csv(self.results / 'app_data' / f'results_version{letter}.csv', dtype=object)
         return df.set_index('index')
 
+    def test_every_sheets_grid_recorded_for_the_review_view(self):
+        import alerts
+        rows = {scan for v in alerts.scan_rows(self.results).values() for scan in v.values()}
+        grids = json.loads((self.results / 'app_data' / alerts.ALERTS_JSON).read_text())['grids']
+        self.assertTrue(rows)
+        self.assertEqual({int(k) for k in grids} & rows, rows)
+
     def test_each_version_graded_against_its_own_key(self):
         self.assertEqual(sorted(p for p, _ in AllCorrect.calls),
                          sorted(str(self.results / 'app_data' / f'results_version{v}.csv')

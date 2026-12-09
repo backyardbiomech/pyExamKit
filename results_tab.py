@@ -1185,7 +1185,8 @@ class ResultsUI(ctk.CTkFrame):
             return
         self._alert_page = path
         import numpy as np
-        row = alerts.bubble_row(a, None if a.bubbles else np.asarray(page.convert('L')))
+        row = alerts.bubble_row(a, None if a.bubbles else np.asarray(page.convert('L')),
+                                self.res.outdir)
         self._alert_row = row
         if self._whole_page or not row:
             shown, hit = page.copy(), next(((b[1], b[2]) for b in row if b[0] == a.label), None)

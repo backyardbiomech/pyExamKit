@@ -401,6 +401,11 @@ class Scanner(object):
                      for f in r.flags]
             if marks:
                 alerts.record(self.outdir, marks)
+        # Every sheet's grid, so an alert written later (no answer scanned)
+        # can be cut out of its page too
+        alerts.record(self.outdir, grids={
+            row: {'code': r.layout.code, 'columns': r.layout.columns}
+            for row, r in self.reads.items()})
 
     def _row_areas(self, row_map):
         """Per-row question areas for markSheets, keyed by csv row.
@@ -631,6 +636,8 @@ class Scanner(object):
                     and _r.layout.columns != _grid.columns):
                 self._read(row_idx, self._load_aligned(img_path), layout=_grid,
                            answers_only=True)
+                alerts.record(self.outdir, grids={row_idx: {'code': _grid.code,
+                                                            'columns': _grid.columns}})
 
         if not version_groups:
             print('[MultiVersion] No students matched any loaded version key. '

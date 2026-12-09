@@ -161,6 +161,18 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(hit, (138 + 52 - (138 - 75), 638 - (638 - 78)))
         self.assertEqual(alerts.crop(page, [], 'C'), (page, None))
 
+    def test_no_answer_on_a_grouped_row_sheet_from_the_recorded_grid(self):
+        import sheet_layout
+        columns = [[5, 5, 2], [4]]
+        alerts.record(self.out, grids={3: {'code': 2, 'columns': columns}})
+        a = alerts.parse_line('Name: COLE,X, Lnumber: 3 had no answer scanned for question Q013')
+        a.scan = 3
+        self.assertEqual(alerts.bubble_row(a, outdir=self.out),
+                         list(sheet_layout.keyed_layout(columns).questions['Q013']))
+        # Without the record, a grouped-row page gives no row: its grid is in the key
+        a.scan = 4
+        self.assertEqual(alerts.bubble_row(a, outdir=self.out), [])
+
     def test_row_found_from_the_page_for_an_older_scan(self):
         import numpy as np
         page = ROOT / 'tests' / 'ExamScanner_outputs' / 'app_data' / 'aligned' / 'aligned_002.jpg'
