@@ -54,6 +54,30 @@ class AlertsTest(unittest.TestCase):
         missing = alerts.parse_line(LINES[3])
         self.assertEqual((missing.kind, missing.scan), ('MISSING VERSION', 6))
 
+    def test_no_answer_scanned(self):
+        a = alerts.parse_line('Name: AMES,X, Lnumber: 1 had no answer scanned for question Q003')
+        self.assertEqual((a.kind, a.name, a.student_id, a.field, a.scan),
+                         ('NO ANSWER', 'AMES, X', '1', 'Q003', None))
+        self.assertTrue(a.question)
+
+    def test_no_answer_found_through_the_student_and_their_marked_sheet(self):
+        (self.out / 'marked' / 'AMES_X_1_007.jpg').write_bytes(b'')
+        (self.out / alerts.ALERT_TXT).write_text(
+            'Name: AMES,X, Lnumber: 1 had no answer scanned for question Q003')
+        res = rm.open_folder(self.out)
+        a = alerts.load(self.out)[0]
+        self.assertEqual(rm.alert_student(res, a).name, 'AMES, X')
+        self.assertEqual(a.scan, 7)                 # from the marked sheet's name
+
+    def test_no_answer_with_a_light_mark_listed_once(self):
+        (self.out / alerts.ALERT_TXT).write_text('\n'.join([
+            'CHECK MARK: scan 1 (AMES, X, ID 1): Q003 bubble C a light mark just under the '
+            'cutoff; read as blank.',
+            'Name: AMES,X, Lnumber: 1 had no answer scanned for question Q003',
+            'Name: AMES,X, Lnumber: 1 had no answer scanned for question Q002']))
+        self.assertEqual([(a.kind, a.field) for a in alerts.load(self.out)],
+                         [('CHECK MARK', 'Q003'), ('NO ANSWER', 'Q002')])
+
     def test_repeated_lines_listed_once(self):
         self.assertEqual(len(alerts.load(self.out)), 4)
 

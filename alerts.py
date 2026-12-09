@@ -26,13 +26,16 @@ APP_DATA = 'app_data'
 
 # 'scan 12 (Last, First, ID 001234)' as _write_read_alerts names a student
 _WHO = re.compile(r'scan (\d+) \((.*), ID ([^)]*)\)')
+# What the grader writes for a question row read as blank:
+# 'Name: LAST,FIRST, Lnumber: 0012 had no answer scanned for question Q012'
+_NO_ANSWER = re.compile(r'^Name: (.*?), Lnumber: (.*?) had no answer scanned for question (Q\d{3})')
 _CHECK = re.compile(r'^CHECK MARK: scan (\d+) \((.*), ID ([^)]*)\): (\S+) bubble (\S+) (.*?)\.?$')
 
 
 @dataclass
 class Alert:
     id: str                     # stable across openings: a digest of the line
-    kind: str                   # CHECK MARK, LIGHT MARKS, ROSTER, MISSING VERSION, …
+    kind: str                   # CHECK MARK, NO ANSWER, LIGHT MARKS, ROSTER, MISSING VERSION, …
     text: str                   # the line as ALERT.txt has it
     scan: int | None = None     # the student's place in the scanned stack
     name: str = ''              # 'Last, First' as the scanner had it
@@ -47,8 +50,9 @@ class Alert:
 
     @property
     def question(self) -> bool:
-        """A CHECK MARK on a question row: the one kind with an answer to set."""
-        return self.kind == 'CHECK MARK' and re.fullmatch(r'Q\d{3}', self.field) is not None
+        """A CHECK MARK or NO ANSWER on a question row: the kinds with an answer to set."""
+        return (self.kind in ('CHECK MARK', 'NO ANSWER')
+                and re.fullmatch(r'Q\d{3}', self.field) is not None)
 
 
 def _digest(text: str) -> str:
@@ -59,6 +63,13 @@ def parse_line(line: str) -> Alert:
     line = line.strip()
     kind = line.split(':', 1)[0] if ':' in line and line.split(':', 1)[0].isupper() else 'ALERT'
     a = Alert(_digest(line), kind, line)
+    m = _NO_ANSWER.match(line)
+    if m:
+        # No scan number in this line: the Results tab finds the sheet
+        # through the student it names
+        a.kind, a.field, a.reason = 'NO ANSWER', m[3], 'no answer scanned; read as blank'
+        a.name, a.student_id = m[1].replace(',', ', ', 1), m[2]
+        return a
     m = _CHECK.match(line)
     if m:
         a.scan, a.name, a.student_id = int(m[1]), m[2], m[3]
@@ -107,7 +118,10 @@ def load(outdir) -> list[Alert]:
         if r:
             a.bubbles, a.page = r.get('bubbles', []), r.get('page', '')
         out.append(a)
-    return out
+    # A blank row with a light mark in it has a CHECK MARK already, which
+    # says more: list that one alone
+    checked = {(a.student_id, a.field) for a in out if a.kind == 'CHECK MARK'}
+    return [a for a in out if a.kind != 'NO ANSWER' or (a.student_id, a.field) not in checked]
 
 
 def scan_rows(outdir) -> dict:

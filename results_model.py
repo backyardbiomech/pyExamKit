@@ -684,9 +684,32 @@ def marked_pages(res: Results, version: str, row: str) -> list[Path]:
 def alert_student(res: Results, a) -> Student | None:
     """The student an alert is about, as the Students view lists them: by
     the scan's record of where each scan row was graded, else by ID, else by
-    name. None when the alert names no one, or no one matches."""
-    if a.scan is None:
+    name. None when the alert names no one, or no one matches. A NO ANSWER
+    alert, which has no scan number, is given its student's."""
+    if a.scan is None and not (a.student_id or a.name):
         return None
+    s = _alert_student(res, a)
+    if s is not None and a.scan is None:
+        a.scan = scan_of(res, s)
+    return s
+
+
+def scan_of(res: Results, s: Student) -> int | None:
+    """A student's place in the scanned stack: from the scan's record, else
+    from their marked sheet's name, which ends in it, else their results row
+    on a single-version scan."""
+    version, row = _scanned_place(res, s.version, s.row)
+    for v, rows in alerts.scan_rows(res.outdir).items():
+        if v == version and row in rows:
+            return rows[row]
+    for page in marked_pages(res, s.version, s.row):
+        m = re.search(r'_(\d{3})(?:_p\d+)?$', page.stem)
+        if m:
+            return int(m[1])
+    return int(row) if not res.multi and row.isdigit() else None
+
+
+def _alert_student(res: Results, a) -> Student | None:
     everyone = students(res)
     moved = {(s.read_as, s.row[len(s.read_as):]): s for s in everyone if s.read_as}
 
@@ -696,7 +719,7 @@ def alert_student(res: Results, a) -> Student | None:
 
     for version, rows in alerts.scan_rows(res.outdir).items():
         for row, scan in rows.items():
-            if scan == a.scan:
+            if a.scan is not None and scan == a.scan:
                 return at(version, row)
     sid = a.student_id.strip()
     if sid and '-' not in sid:
@@ -704,7 +727,7 @@ def alert_student(res: Results, a) -> Student | None:
         if len(same) == 1:
             return same[0]
     # One version without a record: its results rows are the scan rows
-    if not res.multi:
+    if not res.multi and a.scan is not None:
         s = at(res.graded[0].version, str(a.scan))
         if s is not None and (not sid or s.student_id == sid):
             return s
