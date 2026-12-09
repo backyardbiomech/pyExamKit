@@ -37,9 +37,38 @@ One case is *un*-shuffled on purpose. When every choice in a question is a singl
 
 The exam asks the browser never to split a question across two pages when it prints, so a question's stem, image, answer choices, and ordering or matching slots stay on one page, and a question that does not fit in the space left starts the next page instead. That leaves blank space at the bottom of some pages, especially on an exam with many images. Chrome and Edge honor the request; in another browser, check the print preview. A question taller than a whole page still splits, since there is nowhere else for it to go.
 
+## The exam folder
+
+Each exam gets a folder of its own, named after its title, and everything about that exam stays in it, sorted by the stage it belongs to:
+
+```
+Title/
+├── Title.exam.json     the exam's settings and the exam as printed
+├── 1-print/            the exams, PDFs, and answer sheet to print
+├── 2-keys/             the keys to load on the Scan tab
+├── 3-scans/            empty until the exam is given: put the scanned stack here
+└── 4-results/          one folder of grades for each scan in 3-scans/
+```
+
+The Scan tab's and Results tab's file dialogs open in the right one of these, for whichever exam you last worked on. **Choose exam folder…** on the Scan tab loads the keys from `2-keys/` and, when one scan is waiting in `3-scans/`, the scan too. A makeup goes in `3-scans/` beside the main scan, as its own PDF or JPG, and its grades get their own folder in `4-results/` ([Outputs](outputs.md)).
+
+### Starting a new exam
+
+**New exam…** asks for a title and where to put the exam, and makes the folder: the four stage folders, the config, and `Title_questions.md`, a question bank holding one example of each common question type. The bank opens in your editor and the tab is filled in to build from it, so the next steps are to replace the examples with your questions and click **Generate Exam**. A bank you share across exams can stay where it is instead: point the tab at it as usual, and the build still makes the exam folder.
+
+### Tidying an old exam folder
+
+Exams built before the stage folders keep working as they are, and building one again writes into it the old way, so no exam is ever half in each layout. **Tidy exam folder…** moves one into the new layout: choose the exam's folder (the one holding `Title.exam.json`), and it lists every move it would make before making any. It also finds the scan PDF and the `ExamScanner_outputs` folder that sit beside an old exam folder, but only when the grades record that exam's title, so another exam's grades in the same place are left alone; anything it cannot place is listed for you to move by hand. Nothing is deleted or overwritten, your roster is never moved, and every move is written to `tidy_log.txt`. It does the same for an old lab practical folder ([Lab practicals](lab-practicals.md)), and for an `ExamScanner_outputs` folder on its own. The same command runs from the pyExamKit folder:
+
+```bash
+uv run python exam_folder.py tidy path/to/Title
+```
+
+which only lists the moves until you add `--yes`.
+
 ## Output folder and what lands in it
 
-Choose an **Output folder**, then click **Generate Exam**. Each build goes in its own folder inside the one you chose, named after the exam title (an exam titled `Title` lands in `Title/`), so the output folder can safely be the folder your banks live in. If an exam was already built under the same title, the app asks before replacing it. **Yes** deletes the old exam files, keys, and config and builds a new exam in their place; **No** leaves the old exam alone. A new build draws new questions and new keys, so if the old exam has been handed out, answer No and give the new one a different title. Reprinting a saved exam (below) doesn't ask, because it prints the same exam again. For each version the app writes:
+Choose an **Output folder**, then click **Generate Exam**. Each build goes in its own exam folder inside the one you chose, named after the exam title (an exam titled `Title` lands in `Title/`), so the output folder can safely be the folder your banks live in. If an exam was already built under the same title, the app asks before replacing it. **Yes** deletes the old exam files, keys, and config and builds a new exam in their place; **No** leaves the old exam alone. A new build draws new questions and new keys, so if the old exam has been handed out, answer No and give the new one a different title. Reprinting a saved exam (below) doesn't ask, because it prints the same exam again. For each version the app writes, to `1-print/` (and the key to `2-keys/`):
 
 - `Title_vA.html` — the exam laid out for printing, with MathJax for any equations (at a size other than medium, the size is added to the name, as in `Title_vA_large.html`)
 - `Title_vA.pdf` — the same exam printed to PDF, ready to send to the accommodations office or anyone else who needs a file (named like the HTML, so `Title_vA_large.pdf` beside `Title_vA_large.html`)
@@ -50,7 +79,7 @@ It also writes `Title_answer_sheet.pdf`, the [answer sheet](answer-sheets.md) fo
 
 Once per build it also writes `Title.exam.json`, the settings and the exact exam, for reprinting later (see below).
 
-Any images the questions use are copied into an `images/` subfolder of the build's folder, so that folder can be moved or shared on its own without breaking the exam. Don't move the html file to a different folder though unless you also bring the images folder. When two banks each have a different image with the same name, the second is copied as `cell_2.jpg` (and so on) and the exam points at the renamed copy; nothing already in `images/` is overwritten.
+Any images the questions use are copied into an `images/` folder beside the exam in `1-print/`, so that folder can be moved or shared on its own without breaking the exam. Don't move the html file to a different folder though unless you also bring the images folder. When two banks each have a different image with the same name, the second is copied as `cell_2.jpg` (and so on) and the exam points at the renamed copy; nothing already in `images/` is overwritten.
 
 Equations are drawn by MathJax, which loads from the internet when the exam is opened, so open the exam on a connected computer before printing it.
 

@@ -113,7 +113,7 @@ class TestPracticalScan(unittest.TestCase):
                             parent=object(), key_file_path=str(cls.key),
                             roster_path=str(cls.dir / 'stack' / 'roster.csv'),
                             review_perfect=True)
-        cls.out = cls.dir / 'stack' / 'ExamScanner_outputs'
+        cls.out = cls.dir / 'stack' / 'ExamScanner_outputs' / 'scans'   # one folder per scan
         cls.results = pd.read_csv(cls.out / 'app_data' / 'results.csv',
                                   dtype=object).set_index('index')
 

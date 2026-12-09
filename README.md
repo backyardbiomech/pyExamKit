@@ -51,7 +51,7 @@ flowchart TD
     scan --> R[Results tab:<br/>check, correct, export]
 ```
 
-**A lab practical.** Write the practical as one source file ([Lab practicals](docs/lab-practicals.md)) and build it on the **Build Practical** tab, which writes the form sheets, placards, setup guide, and instructor key. On **Scan Exams**, choose the source file itself as the key. A practical graded before, with a key CSV for each form, can be converted to a source file with the tool that guide describes.
+**A lab practical.** Write the practical as one source file ([Lab practicals](docs/lab-practicals.md)) and build it on the **Build Practical** tab, which writes the form sheets, placards, setup guide, and instructor key. On **Scan Exams**, choose the copy of the source file the build put in `2-keys/` as the key. A practical graded before, with a key CSV for each form, can be converted to a source file with the tool that guide describes.
 
 **An exam in a question bank.** Write or collect the questions in the [question bank format](docs/question-bank-format.md) and build on the **Build Exam** tab, which writes the exam, its answer sheet, and a key CSV for each version ([Building an exam](docs/building-exams.md)). On **Scan Exams**, choose that key.
 

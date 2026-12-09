@@ -19,6 +19,7 @@ import pandas as pd
 
 import analysis
 import edits
+import exam_folder
 import keyformat
 import outputs
 from ocr import exact_match
@@ -38,6 +39,11 @@ class Results:
     _di: dict = field(default_factory=dict, repr=False)
 
     @property
+    def scans(self) -> list[Path]:
+        """Every scan's results beside these, newest first (a makeup's too)."""
+        return exam_folder.scans_beside(self.outdir)
+
+    @property
     def multi(self) -> bool:
         return len(self.graded) > 1
 
@@ -46,12 +52,15 @@ class Results:
 
 
 def open_folder(outdir) -> Results:
-    """The results in an ExamScanner_outputs folder, edits applied. The
-    folder holding it will do too. Raises ValueError, saying what it looked
-    for, when it holds no graded students."""
+    """One scan's results, edits applied. The folder may be the scan's own
+    results folder, or anything holding it (4-results/, ExamScanner_outputs/,
+    an exam folder, the folder holding a loose scan), which opens the newest
+    scan there. Raises ValueError, saying what it looked for, when it holds no
+    graded students."""
     outdir = Path(outdir)
-    if not (outdir / outputs.APP_DATA).is_dir() and (outdir / 'ExamScanner_outputs').is_dir():
-        outdir = outdir / 'ExamScanner_outputs'
+    found = exam_folder.results_folders(outdir)
+    if found:
+        outdir = found[0]
     graded = [g for g in (outputs.load(p) for p in outputs.listed(outdir)) if g.students]
     if not graded:
         raise ValueError(why_empty(outdir))
@@ -68,7 +77,8 @@ def why_empty(outdir: Path) -> str:
     scan's results files in app_data/, never the gradebook."""
     looked = ('app_data/results.csv, or one results_versionA.csv, results_versionB.csv… '
               'per version')
-    choose = 'Choose the ExamScanner_outputs folder a scan wrote.'
+    choose = ('Choose an exam folder, or a results folder a scan wrote: one in '
+              '4-results or ExamScanner_outputs.')
     if not outdir.is_dir():
         return f'{outdir} is not a folder. {choose}'
     data = outdir / outputs.APP_DATA

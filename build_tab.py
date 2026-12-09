@@ -31,6 +31,7 @@ from exam_config import load_config, load_versions, save_config
 from exam_key_writer import answer_rows, save_key, sheet_columns
 import answer_sheet
 import browser_pdf
+import exam_folder
 import sheet_layout
 from models import ExamVersion
 from parser import parse_file
@@ -81,8 +82,18 @@ def compute_pool_totals(rows: list[dict], default_points: float) -> tuple[int, f
 
 
 def build_folder(output_folder: str, title: str) -> Path:
-    """The folder one build writes into: the chosen folder, then the exam title."""
+    """The exam folder one build writes into: the chosen folder, then the exam title."""
     return Path(output_folder) / safe_name(title.strip())
+
+
+def stage_dirs(output_folder: str, title: str) -> tuple[Path, Path]:
+    """(where the printed files go, where the keys go) for a build: 1-print/
+    and 2-keys/ of the exam folder, or the exam folder itself for an exam
+    built before stage folders, so one exam is never half in each layout."""
+    exam = build_folder(output_folder, title)
+    if exam_folder.is_flat_build(exam):
+        return exam, exam
+    return exam / exam_folder.PRINT, exam / exam_folder.KEYS
 
 
 def config_file(output_folder: str, title: str) -> Path:
@@ -100,11 +111,14 @@ def previous_build_files(output_folder: str, title: str) -> list[Path]:
     """
     folder = build_folder(output_folder, title)
     stem = safe_name(title.strip())
+    # Both layouts, so a build that switches from one to the other cannot
+    # leave an old key behind to be scanned against
+    where = (folder, folder / exam_folder.PRINT, folder / exam_folder.KEYS)
     found = {p for pattern in (f'{stem}_v?.html', f'{stem}_v?_*.html',
                                f'{stem}_v?.pdf', f'{stem}_v?_*.pdf',
                                f'{stem}_v?.md', f'{stem}_v?_key.csv',
                                f'{stem}_answer_sheet.pdf', f'{stem}_v?_answer_sheet.pdf')
-             for p in folder.glob(pattern)}
+             for d in where for p in d.glob(pattern)}
     config = config_file(output_folder, title)
     return sorted(found | ({config} if config.exists() else set()))
 
@@ -335,6 +349,94 @@ def open_sheet_dialog(parent, log_fn):
         row=5, column=0, columnspan=2, pady=(8, 12))
 
 
+def ask_new_exam(parent, practical: bool = False):
+    """Ask for a title and a location, then make the exam folder with
+    exam_folder.create. Returns (exam folder, starter file), or None."""
+    what = 'practical' if practical else 'exam'
+    title = ctk.CTkInputDialog(title=f'New {what}',
+                               text=f'Title of the {what} (it names the folder):').get_input()
+    if not title or not title.strip():
+        return None
+    here = exam_folder.current()
+    location = filedialog.askdirectory(
+        parent=parent, title=f'Choose where to make the {what} folder',
+        initialdir=str(here.parent) if here else None)
+    if not location:
+        return None
+    try:
+        made = exam_folder.create(location, title, practical=practical)
+    except (ValueError, OSError) as exc:
+        messagebox.showerror(f'New {what}', str(exc), parent=parent)
+        return None
+    exam_folder.set_current(made[0])
+    return made
+
+
+def open_in_editor(path: Path):
+    """Open a starter file in the system's editor for its type."""
+    import os
+    import subprocess
+    import sys
+    try:
+        if sys.platform == 'darwin':
+            subprocess.run(['open', '-t', str(path)], check=False)
+        elif sys.platform == 'win32':
+            os.startfile(str(path))  # noqa: S606 (a file the app just wrote)
+        else:
+            subprocess.run(['xdg-open', str(path)], check=False)
+    except OSError:
+        pass
+
+
+def tidy_exam_folder(parent, log_fn):
+    """Choose an old exam folder, show what tidying it would move, and move
+    it on confirmation (exam_folder.plan_tidy and apply_tidy)."""
+    folder = filedialog.askdirectory(
+        parent=parent, title='Choose an exam folder to tidy',
+        initialdir=exam_folder.start_in())
+    if not folder:
+        return
+    try:
+        plan = exam_folder.plan_tidy(folder)
+    except ValueError as exc:
+        messagebox.showerror('Tidy exam folder', str(exc), parent=parent)
+        return
+    if plan.empty:
+        messagebox.showinfo('Tidy exam folder', plan.describe(), parent=parent)
+        return
+    win = ctk.CTkToplevel(parent)
+    win.title('Tidy exam folder')
+    win.transient(parent.winfo_toplevel())
+    ctk.CTkLabel(win, anchor='w', justify='left', wraplength=640,
+                 text='These moves put the folder in the new layout. Nothing is deleted or '
+                      'overwritten, and each move is listed in tidy_log.txt.').pack(
+        fill='x', padx=12, pady=(12, 6))
+    box = ctk.CTkTextbox(win, width=680, height=320, wrap='none')
+    box.insert('end', plan.describe())
+    box.configure(state='disabled')
+    box.pack(fill='both', expand=True, padx=12)
+    buttons = ctk.CTkFrame(win, fg_color='transparent')
+    buttons.pack(fill='x', padx=12, pady=12)
+
+    def go():
+        try:
+            skipped = exam_folder.apply_tidy(plan)
+        except OSError as exc:
+            messagebox.showerror('Tidy exam folder', str(exc), parent=win)
+            return
+        log_fn(f'Tidied {plan.folder}.')
+        for line in skipped:
+            log_fn(f'  Skipped: {line}')
+        for line in plan.skipped:
+            log_fn(f'  Not moved: {line}')
+        exam_folder.set_current(plan.folder)
+        win.destroy()
+    ctk.CTkButton(buttons, text='Tidy', command=go).pack(side='right')
+    ctk.CTkButton(buttons, text='Cancel', fg_color='gray40', hover_color='gray30',
+                  command=win.destroy).pack(side='right', padx=8)
+    win.after(100, win.grab_set)
+
+
 class BuildExamUI(ctk.CTkFrame):
     """One tab's worth of UI. `log_fn` is pyScanUI's existing shared
     status-log appender (self._log) -- this tab has no log pane of its
@@ -511,16 +613,21 @@ class BuildExamUI(ctk.CTkFrame):
     def _build_config_buttons(self, parent):
         frame = ctk.CTkFrame(parent, fg_color='transparent')
         frame.pack(fill='x', pady=(0, 4), anchor='w')
-        ctk.CTkButton(frame, text='Load Config…', command=self._load_config_file).grid(
+        ctk.CTkButton(frame, text='New exam…', command=self._new_exam).grid(
             row=0, column=0, padx=(0, 8), sticky='w')
+        ctk.CTkButton(frame, text='Load Config…', command=self._load_config_file).grid(
+            row=0, column=1, padx=(0, 8), sticky='w')
         ctk.CTkButton(frame, text='Save Config…', command=self._save_config_file).grid(
-            row=0, column=1, sticky='w')
+            row=0, column=2, sticky='w')
+        ctk.CTkButton(frame, text='Tidy exam folder…', fg_color='gray40', hover_color='gray30',
+                      command=lambda: tidy_exam_folder(self, self.log_fn)).grid(
+            row=0, column=3, padx=(8, 0), sticky='w')
 
         self.reprint_var = ctk.BooleanVar(value=False)
         self._reprint_check = ctk.CTkCheckBox(
             frame, text='Reprint the saved exam (same questions, order, and answer keys)',
             variable=self.reprint_var)
-        self._reprint_check.grid(row=1, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._reprint_check.grid(row=1, column=0, columnspan=4, sticky='w', pady=(6, 0))
         self._reprint_check.grid_remove()
 
     def _build_generate_button(self, parent):
@@ -780,6 +887,9 @@ class BuildExamUI(ctk.CTkFrame):
         # Each build gets its own folder, so its images/ can never be a bank's own
         # images/ folder. The config still records the parent, which is the field.
         output_path = build_folder(output_folder, config.title)
+        # Decided before an old build is deleted, since its files are what
+        # mark an exam folder as built flat
+        print_path, keys_path = stage_dirs(output_folder, config.title)
         if not reprint and config_file(output_folder, config.title).exists():
             if not messagebox.askyesno(
                     'Replace existing exam?',
@@ -810,7 +920,7 @@ class BuildExamUI(ctk.CTkFrame):
             self.log_fn(f'Building {len(versions)} version(s)…')
             total_versions = len(versions)
             heading = ' '.join(s for s in (config.course.strip(), config.title.strip()) if s)
-            sheet_crops, sheet_log = write_answer_sheets(versions, output_path, heading)
+            sheet_crops, sheet_log = write_answer_sheets(versions, print_path, heading)
             for line in sheet_log:
                 self.log_fn(line)
             html_paths = []
@@ -823,15 +933,16 @@ class BuildExamUI(ctk.CTkFrame):
                               else ' — TOO LARGE for the answer sheet')
                 self.log_fn(f'\n  Version {v_letter} ({len(version.questions)} questions, '
                             f'{slots} answer-sheet rows{sheet_note})')
-                html_path, html_warnings = renderer.to_html(version, output_path, total_versions,
+                html_path, html_warnings = renderer.to_html(version, print_path, total_versions,
                                                             config.default_points, config.font_size)
                 self.log_fn(f'    HTML  → {html_path.name}')
                 for w in html_warnings:
                     self.log_fn(f'      WARNING: {w}')
-                md_path = renderer.to_markdown(version, output_path)
+                md_path = renderer.to_markdown(version, print_path)
                 self.log_fn(f'    MD    → {md_path.name}')
                 key_name = f'{safe_name(version.title)}_v{v_letter}_key.csv'
-                key_path = output_path / key_name
+                keys_path.mkdir(parents=True, exist_ok=True)
+                key_path = keys_path / key_name
                 save_key(version, key_path, config.default_points,
                          open_coords=sheet_crops.get(v_letter))
                 self.log_fn(f'    Key   → {key_path.name}')
@@ -857,6 +968,12 @@ class BuildExamUI(ctk.CTkFrame):
 
             self.log_fn('\nDone.')
             self.log_fn(f'\nOutput saved to: {output_path}')
+            if print_path != output_path:
+                (output_path / exam_folder.SCANS).mkdir(exist_ok=True)
+                self.log_fn(f'Print from {exam_folder.PRINT}/. After the exam, scan the stack '
+                            f'into {output_path.name}/{exam_folder.SCANS}/, and load the keys '
+                            f'from {exam_folder.KEYS}/ on the Scan tab.')
+            exam_folder.set_current(output_path)
         except Exception:
             self.log_fn(f'\nERROR:\n{traceback.format_exc()}')
 
@@ -867,7 +984,7 @@ class BuildExamUI(ctk.CTkFrame):
         # the real extension instead.
         path = filedialog.askopenfilename(
             title='Load Exam Config',
-            initialdir=self._output_dir() or None,
+            initialdir=self._output_dir() or exam_folder.start_in(),
             filetypes=[('Exam config files', '*.json'), ('All files', '*.*')])
         if not path:
             return
@@ -875,8 +992,22 @@ class BuildExamUI(ctk.CTkFrame):
             config, output_folder = load_config(Path(path))
             self._populate_from_config(config, output_folder)
             self._set_saved_versions(load_versions(Path(path)), reprint=True)
+            exam_folder.set_current(path)
         except Exception as exc:
             self.log_fn(f'Could not load config:\n{exc}')
+
+    def _new_exam(self):
+        """Make an exam folder with a starter bank, and fill the tab in to build it."""
+        made = ask_new_exam(self)
+        if not made:
+            return
+        exam, bank = made
+        config, output_folder = load_config(exam / f'{exam.name}.exam.json')
+        self._populate_from_config(config, output_folder)
+        self._set_saved_versions([], reprint=False)
+        self.log_fn(f'Made {exam} with its stage folders. Write the questions in '
+                    f'{bank.name} (it is open in your editor), then click Generate Exam.')
+        open_in_editor(bank)
 
     def _save_config_file(self):
         title = self.title_entry.get().strip() or 'exam'

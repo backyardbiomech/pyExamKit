@@ -26,6 +26,7 @@ import customtkinter as ctk
 
 import analysis
 import charts
+import exam_folder
 import outputs
 import results_model as rm
 
@@ -96,17 +97,22 @@ class ResultsUI(ctk.CTkFrame):
         bold = ctk.CTkFont(weight='bold')
         header = ctk.CTkFrame(self, fg_color='transparent')
         header.pack(fill='x')
-        ctk.CTkLabel(header, text='Outputs folder', font=bold).pack(side='left')
+        ctk.CTkLabel(header, text='Results folder', font=bold).pack(side='left')
         self.folder_entry = ctk.CTkEntry(header, width=420)
         self.folder_entry.pack(side='left', padx=(8, 0), fill='x', expand=True)
         self.folder_entry.bind('<Return>', lambda e: self.open(self.folder_entry.get().strip()))
         ctk.CTkButton(header, text='Choose…', width=90, command=self._choose).pack(
             side='left', padx=(6, 0))
+        # Shown when the exam has more than one scan (a makeup beside the main
+        # stack): each scan keeps its own results, one click apart
+        self.scan_menu = ctk.CTkOptionMenu(header, values=[''], width=150,
+                                           command=self._switch_scan)
+        self._scan_paths: dict[str, Path] = {}
         self.export_button = ctk.CTkButton(header, text='Export', width=90, state='disabled',
                                            command=self._export)
         self.export_button.pack(side='left', padx=(6, 0))
-        self.status = ctk.CTkLabel(self, text='Scan exams, or choose the ExamScanner_outputs '
-                                              'folder of an earlier scan.',
+        self.status = ctk.CTkLabel(self, text='Scan exams, or choose the exam folder (or '
+                                              'results folder) of an earlier scan.',
                                    anchor='w', justify='left', text_color='gray',
                                    font=ctk.CTkFont(size=12))
         self.status.pack(fill='x', pady=(4, 0))
@@ -430,9 +436,25 @@ class ResultsUI(ctk.CTkFrame):
     # ── Loading ────────────────────────────────────────────────────────────
 
     def _choose(self):
-        folder = filedialog.askdirectory(title='Choose the ExamScanner_outputs folder')
-        if folder:
-            self.open(folder)
+        folder = filedialog.askdirectory(title='Choose the exam folder or a results folder',
+                                         initialdir=exam_folder.start_in())
+        if folder and self.open(folder):
+            exam_folder.set_current(self.res.outdir)
+
+    def _switch_scan(self, name: str):
+        path = self._scan_paths.get(name)
+        if path and (self.res is None or path != self.res.outdir):
+            self.open(path)
+
+    def _fill_scan_menu(self):
+        scans = self.res.scans
+        self._scan_paths = {p.name: p for p in scans}
+        if len(scans) > 1:
+            self.scan_menu.configure(values=list(self._scan_paths))
+            self.scan_menu.set(self.res.outdir.name)
+            self.scan_menu.pack(side='left', padx=(6, 0), before=self.export_button)
+        else:
+            self.scan_menu.pack_forget()
 
     def open(self, outdir) -> bool:
         """Show the results in an outputs folder; False, with the reason in
@@ -460,6 +482,7 @@ class ResultsUI(ctk.CTkFrame):
         self.res = res
         self.folder_entry.delete(0, 'end')
         self.folder_entry.insert(0, str(res.outdir))
+        self._fill_scan_menu()
         self._style_trees()
         self._fill_status()
         self._fill_summary()
@@ -531,7 +554,7 @@ class ResultsUI(ctk.CTkFrame):
     def _fill_status(self):
         res = self.res
         n = sum(len(g.students) for g in res.graded)
-        parts = [res.title or res.outdir.parent.name,
+        parts = [res.title or exam_folder.home(res.outdir).name,
                  f'{n} students' + (f', {len(res.graded)} versions' if res.multi else '')]
         if res.edits:
             parts.append(f'{len(res.edits)} edit{"s" if len(res.edits) != 1 else ""} applied')

@@ -29,6 +29,7 @@ from pathlib import Path
 import fitz
 
 import answer_sheet
+import exam_folder
 import practical
 from renderer import safe_name
 
@@ -427,29 +428,51 @@ def write_form_sheets(p: practical.Practical, outdir: Path, students: int = 0,
 
 def build(p: practical.Practical, outdir: Path, students: int = 0,
           logo=answer_sheet.SCHOOL_LOGO) -> tuple[list[Path], list[str]]:
-    '''Write every printed material into `outdir`. Returns the paths written
-    and any warnings about the build (missing images, crowded placards).'''
-    written = write_form_sheets(p, outdir, students, logo)
-    b = Builder(p)
+    '''Write every printed material into the exam folder `outdir`: form
+    sheets, placards and setup guide in 1-print/, the instructor key and a
+    copy of the source in 2-keys/, and an empty 3-scans/ for the stack. The
+    copy is the key the Scan tab loads, so editing the source after printing
+    cannot change what a later scan grades against. A folder an older version
+    built flat (its form sheets at the top) keeps being written flat.
+    Returns the paths written and any warnings about the build (missing
+    images, crowded placards).'''
     stem = safe_name(p.title)
+    flat = any(outdir.glob(f'{stem}_form_*.pdf'))
+    print_dir, keys_dir = ((outdir, outdir) if flat
+                           else (outdir / exam_folder.PRINT, outdir / exam_folder.KEYS))
+    written = write_form_sheets(p, print_dir, students, logo)
+    b = Builder(p)
+    keys_dir.mkdir(parents=True, exist_ok=True)
     for name, pdf in (('placards', b.placards()),
                       ('setup_guide', b.setup_guide()),
                       ('instructor_key', b.instructor_key())):
-        path = outdir / f'{stem}_{name}.pdf'
+        path = (keys_dir if name == 'instructor_key' else print_dir) / f'{stem}_{name}.pdf'
         path.write_bytes(pdf)
         written.append(path)
+    if not flat:
+        key = keys_dir / f'{stem}_key.md'
+        if p.path and Path(p.path).resolve() != key.resolve():
+            key.write_text(practical.key_copy_text(p.path), encoding='utf-8')
+            written.append(key)
+        (outdir / exam_folder.SCANS).mkdir(exist_ok=True)
     return written, b.warnings
 
 
 def default_outdir(p: practical.Practical) -> Path:
+    """The practical's exam folder, named for its title: beside its source,
+    or the folder holding the source when that already is the exam folder
+    (as New practical makes it)."""
     base = p.path.parent if p.path else Path.cwd()
-    return base / f'{safe_name(p.title)}_practical'
+    if base.name == safe_name(p.title) and exam_folder.is_exam_folder(base):
+        return base
+    return base / safe_name(p.title)
 
 
 def main():
     ap = argparse.ArgumentParser(description='Build a lab practical\'s printed materials.')
     ap.add_argument('source', type=Path, help='the practical .md file')
-    ap.add_argument('-o', '--outdir', type=Path, help='output folder (default: beside the source)')
+    ap.add_argument('-o', '--outdir', type=Path,
+                    help='the exam folder to build into (default: <title>/ beside the source)')
     ap.add_argument('--students', type=int, default=0,
                     help='also write one combined PDF with this many sheets, forms dealt in order')
     ap.add_argument('--no-logo', action='store_true')

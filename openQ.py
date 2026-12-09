@@ -1,5 +1,6 @@
 import base64
 import csv
+import exam_folder
 import io
 import json
 import re
@@ -1894,6 +1895,7 @@ class KeyFileEditorDialog:
         imgpath = _fd.askopenfilename(
             title='Choose a scan image (JPG/PDF) to draw the answer area on',
             filetypes=[('JPEG', '*.jpg'), ('JPEG', '*.jpeg'), ('PDF', '*.pdf')],
+            initialdir=exam_folder.start_in(exam_folder.SCANS),
             parent=self._win)
         if not imgpath:
             return
@@ -2090,6 +2092,7 @@ class KeyFileEditorDialog:
         from tkinter import filedialog as _fd
         path = _fd.asksaveasfilename(
             title='Save key file as…',
+            initialdir=exam_folder.start_in(exam_folder.KEYS),
             defaultextension='.json',
             filetypes=[('CSV key file', '*.csv'),
                        ('JSON files', '*.json')],
@@ -2350,6 +2353,7 @@ class KeyBuilderDialog:
         from tkinter import filedialog as _fd
         imgpath = _fd.askopenfilename(
             title='Choose a template scan image for this page',
+            initialdir=exam_folder.start_in(exam_folder.SCANS),
             filetypes=[('JPEG', '*.jpg'), ('JPEG', '*.jpeg'), ('PDF', '*.pdf')],
             parent=self._win)
         if not imgpath:
@@ -2956,6 +2960,7 @@ class KeyBuilderDialog:
         from tkinter import filedialog as _fd
         path = _fd.asksaveasfilename(
             title='Save key as CSV…',
+            initialdir=exam_folder.start_in(exam_folder.KEYS),
             defaultextension='.csv',
             filetypes=[('CSV key file', '*.csv')],
             parent=self._win)

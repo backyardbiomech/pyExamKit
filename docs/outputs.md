@@ -1,6 +1,8 @@
 # Outputs
 
-Everything a scan produces lands in an **`ExamScanner_outputs/`** folder inside the folder holding the scans. Files you are meant to use sit at the top level; files the app uses to do its work sit in `app_data/` and can be deleted once you have what you need.
+Everything a scan produces lands in a results folder of its own, named after the scan. For a scan in an exam folder's `3-scans/` ([Building an exam](building-exams.md#the-exam-folder)), that is `4-results/<scan name>/`: `3-scans/Exam_1_scans.pdf` is graded into `4-results/Exam_1_scans/`, and a makeup beside it, `3-scans/makeup.pdf`, into `4-results/makeup/`. A scan anywhere else is graded into `ExamScanner_outputs/<scan name>/` beside it, so two scans in one folder no longer replace each other's results. In each, files you are meant to use sit at the top level; files the app uses to do its work sit in `app_data/` and can be deleted once you have what you need.
+
+An `ExamScanner_outputs/` from before this change, with its files directly inside it, keeps being used that way by a scan in the same folder, so its results are never split between two shapes. **Tidy exam folder…** on Build Exam moves it into a folder named after its scan.
 
 | File | What it is for |
 |---|---|
@@ -10,7 +12,7 @@ Everything a scan produces lands in an **`ExamScanner_outputs/`** folder inside 
 | `marked/`, `marked.pdf` | Each student's sheet marked right and wrong |
 | `exam_key.csv` | Only when the key was scanned rather than loaded: the key, to load next time instead of scanning it again |
 
-A scan into a folder that already holds an earlier run's outputs replaces these files, but leaves anything an older version of the app wrote there (`results.csv`, `resultsforCanvas.csv`, `results_gradebook.xlsx` and the like). Delete those so they are not mistaken for the new results.
+Scanning the same file again replaces these files, but leaves anything an older version of the app wrote there (`results.csv`, `resultsforCanvas.csv`, `results_gradebook.xlsx` and the like). Delete those so they are not mistaken for the new results.
 
 ## The results
 

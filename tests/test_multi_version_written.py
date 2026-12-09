@@ -118,7 +118,7 @@ class TestMultiVersionWritten(unittest.TestCase):
         with mock.patch.object(scanner, 'OpenQs', AllCorrect):
             scanner.Scanner(str(scans / 'stack.pdf'), n, True, True, True, '', 0.35, 1, 1,
                             version_key_paths=cls.keys)
-        cls.results = scans / 'ExamScanner_outputs'
+        cls.results = scans / 'ExamScanner_outputs' / 'stack'      # one folder per scan
 
     @classmethod
     def tearDownClass(cls):

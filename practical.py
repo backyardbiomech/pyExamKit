@@ -326,6 +326,29 @@ def _question_spans(lines: list[str]) -> dict[str, tuple[int, int]]:
     return {k: (a, b) for k, (a, b) in spans.items()}
 
 
+KEY_COPY_RE = re.compile(r'<!-- Key copy of (.+?), made by Build Practical\.')
+
+
+def key_copy_text(source) -> str:
+    '''The source's text, headed by a comment naming the source, for the key
+    copy a build puts in 2-keys/. The comment is how answers accepted while
+    grading against the copy also reach the source, for next time.'''
+    source = Path(source).resolve()
+    text = source.read_text(encoding='utf-8-sig')
+    return (f'<!-- Key copy of {source}, made by Build Practical. Scan against this file. '
+            'Answers accepted while grading are added here and to that source. -->\n' + text)
+
+
+def source_of(path) -> Path | None:
+    '''The source a key copy was made from, when `path` is one.'''
+    try:
+        head = Path(path).read_text(encoding='utf-8-sig')[:2000]
+    except OSError:
+        return None
+    m = KEY_COPY_RE.search(head)
+    return Path(m[1]) if m else None
+
+
 def sync_answers(path, answers: dict[str, dict]) -> int:
     '''
     Make the file's answers match `answers` ({'openQ_1A': {'full': [...],

@@ -10,6 +10,7 @@ from PIL import Image as PILImage
 
 from settings import Settings
 from image import Image
+import exam_folder
 import init_functions
 import scan_functions
 import bubbles
@@ -150,12 +151,16 @@ class Scanner(object):
                 print(f'[Roster] {_desc}', flush=True)
             except roster_mod.RosterError as exc:
                 print(f'[Roster] Not used: {exc}', flush=True)
-        # self.path is a Path object
-        #Get the file path as a Path object
-        self.path=Path(input_file).parent
-        # All user-facing outputs go into a single subfolder
-        self.outdir = self.path / 'ExamScanner_outputs'
-        self.outdir.mkdir(exist_ok=True)
+        # The scan is one PDF, or one or more JPGs; a single path stands for
+        # itself. Its results get a folder of their own, named after it
+        # (exam_folder.results_dir), so a makeup beside the main scan never
+        # replaces the main scan's results.
+        scan_files = ([str(f) for f in input_file] if isinstance(input_file, (list, tuple))
+                      else [str(input_file)])
+        input_file = scan_files[0]
+        self.path = Path(input_file).parent
+        self.outdir = exam_folder.results_dir(scan_files)
+        self.outdir.mkdir(parents=True, exist_ok=True)
         # App-internal files (aligned, scanJPGs, openq JSON) go in app_data/
         self.app_data_dir = self.outdir / 'app_data'
         self.app_data_dir.mkdir(exist_ok=True)
@@ -177,8 +182,13 @@ class Scanner(object):
                       'Skipping PDF split and alignment.', flush=True)
         self._from_pdf = Path(input_file).suffix.lower() == '.pdf'
         if not self.reuse_aligned:
+            # Inside an exam's 3-scans/, or with several JPGs chosen, the scan
+            # is exactly the files chosen: a makeup's JPGs can sit beside the
+            # main scan. Elsewhere one JPG still brings in its whole folder.
+            exact = (scan_files if len(scan_files) > 1 or exam_folder.in_exam_scans(input_file)
+                     else None)
             self.image_list = init_functions.filenames(
-                input_file, scan_jpgs_dir=self.app_data_dir / 'scanJPGs')
+                input_file, scan_jpgs_dir=self.app_data_dir / 'scanJPGs', exact_files=exact)
         # intialize the output pdf which the scanner object will write to
         self.outpdf=FPDF('P','pt','Letter')
         # initialize the pandas dataframe to contain results

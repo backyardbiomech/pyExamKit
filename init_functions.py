@@ -5,7 +5,12 @@ import fitz  # pymupdf
 from pathlib import Path
 
 
-def filenames(input_file, scan_jpgs_dir=None):
+def filenames(input_file, scan_jpgs_dir=None, exact_files=None):
+    """The scan's page images, the first one first. A PDF is split into
+    scan_jpgs_dir. exact_files, when given, is the scan as chosen and is used
+    as it is; otherwise one JPG brings in every JPG in its folder."""
+    if exact_files and Path(input_file).suffix.lower() != '.pdf':
+        return [str(f) for f in sorted(exact_files, key=lambda f: Path(f).name)]
     #Get the file path as a Path object
     filename=Path(input_file)
     #Get the extension
