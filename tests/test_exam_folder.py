@@ -374,6 +374,40 @@ class PracticalStagesTest(Tmp):
         self.assertFalse((old / '1-print').exists())
 
 
+ROSTER = 'LastName,FirstName,ID\nDoe,Pat,1\nRoe,Sam,2\n'
+
+
+class RosterForTest(Tmp):
+    def test_the_exams_own_roster_wins(self):
+        e = exam(self.root)
+        touch(self.root / 'roster.csv', ROSTER)
+        mine = touch(e / 'section2_roster.csv', ROSTER)
+        self.assertEqual(ef.roster_for(e), (mine, ''))
+
+    def test_else_the_one_beside_the_exams(self):
+        e = exam(self.root)
+        shared = touch(self.root / 'roster.csv', ROSTER)
+        self.assertEqual(ef.roster_for(e), (shared, ''))
+
+    def test_a_csv_by_another_name_counts_when_it_reads_as_a_roster(self):
+        e = exam(self.root)
+        touch(e / 'Exam_1_vA_key.csv', ROSTER)                  # a key, never a roster
+        touch(self.root / 'notes.csv', 'a,b\n1,2\n')            # not a roster
+        canvas = touch(self.root / '2026-12-01_BIOL206_Grades.csv', ROSTER)
+        self.assertEqual(ef.roster_for(e), (canvas, ''))
+
+    def test_two_rosters_leave_the_choice_to_the_user(self):
+        e = exam(self.root)
+        touch(self.root / 'roster_01.csv', ROSTER)
+        touch(self.root / 'roster_02.csv', ROSTER)
+        found, note = ef.roster_for(e)
+        self.assertIsNone(found)
+        self.assertIn('2 rosters', note)
+
+    def test_none_anywhere(self):
+        self.assertEqual(ef.roster_for(exam(self.root)), (None, ''))
+
+
 SOURCE_TEXT = """MC
 image: cell.png
 1. Which structure is labeled?

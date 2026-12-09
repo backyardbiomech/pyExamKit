@@ -630,10 +630,13 @@ class pyScanUI(ctk.CTkFrame):
             title='Choose class roster', filetypes=[('CSV file', '*.csv')],
             initialdir=str(Path(last).parent) if last else None)
         if filename:
-            self._roster_path = filename
-            exam_folder.remember_roster(filename)
-            self.rosterLabel.configure(text=Path(filename).name,
-                                       text_color=('gray10', 'gray90'))
+            self._set_roster(filename)
+
+    def _set_roster(self, filename: str):
+        self._roster_path = filename
+        exam_folder.remember_roster(filename)
+        self.rosterLabel.configure(text=Path(filename).name,
+                                   text_color=('gray10', 'gray90'))
 
     def _load_keys(self, paths: list[str]):
         """Load the chosen keys (and sibling versions) and fit the tab to them."""
@@ -793,6 +796,13 @@ class pyScanUI(ctk.CTkFrame):
         else:
             self._log(f'No keys in {exam.name}/{exam_folder.KEYS}; choose them with '
                       '"Choose key files…".')
+        found, note = exam_folder.roster_for(exam)
+        if found:
+            self._set_roster(str(found))
+            where = 'the exam folder' if found.parent == exam else f'{found.parent.name}/'
+            self._log(f'Roster: {found.name}, from {where}.')
+        elif note:
+            self._log(note)
         waiting = exam_folder.waiting_scans(exam)
         if len(waiting) == 1:
             self._set_scans([str(waiting[0])])

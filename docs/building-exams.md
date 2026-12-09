@@ -53,9 +53,9 @@ Title/
 
 `0-source/` is for a source written for this exam only. Keep it and its images there, and the exam folder holds everything about the exam: it can be copied to next semester's course folder, or moved, and still build, because the config names the source relative to itself. A question bank you draw from for several exams is different: keep it in one bank folder for the course (such as `BIOL206/question_banks/`), outside any exam, and the config points at it there. A source in `0-source/` builds into the exam folder holding it, whatever the output folder says.
 
-The class roster belongs to neither: it is the same for every exam in a course that term, so keep one beside the exams (such as `BIOL206_F26/roster.csv`) rather than a copy in each exam folder. The Scan tab remembers the last roster you chose and loads it again, and Tidy never moves one.
+The class roster belongs to neither: it is the same for every exam in a course that term, so keep one in the folder that holds the exam folders (such as `BIOL206_F26/exams/roster.csv`, beside `FinalExam/`) rather than a copy in each exam folder. **Choose exam folder…** finds it there; a roster in an exam folder itself wins, for the odd exam given to a different group. Tidy never moves a roster.
 
-The Scan tab's and Results tab's file dialogs open in the right one of these, for whichever exam you last worked on. **Choose exam folder…** on the Scan tab loads the keys from `2-keys/` and, when one scan is waiting in `3-scans/`, the scan too. A makeup goes in `3-scans/` beside the main scan, as its own PDF or JPG, and its grades get their own folder in `4-results/` ([Outputs](outputs.md)).
+The Scan tab's and Results tab's file dialogs open in the right one of these, for whichever exam you last worked on. **Choose exam folder…** on the Scan tab loads the keys from `2-keys/`, the class roster (below), and, when one scan is waiting in `3-scans/`, the scan too. A makeup goes in `3-scans/` beside the main scan, as its own PDF or JPG, and its grades get their own folder in `4-results/` ([Outputs](outputs.md)).
 
 ### Starting a new exam
 

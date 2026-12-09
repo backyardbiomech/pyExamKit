@@ -24,7 +24,7 @@ With no key file, the first page of the stack is read as the key (see above). Gi
 
 **2. Scanned sheets.** **Choose scans…** points at the scans, opening in the exam folder's `3-scans/`. Select the PDF, or the stack's JPGs (outside `3-scans/`, one JPG brings in the rest of its folder).
 
-**Choose exam folder…**, beside the answer key heading, does steps 1 and 2 at once for an exam folder: it loads every key in `2-keys/`, and the scan when exactly one in `3-scans/` has not been graded yet (with several, it opens the scans dialog there).
+**Choose exam folder…**, beside the answer key heading, does steps 1 and 2 at once for an exam folder: it loads every key in `2-keys/`, and the scan when exactly one in `3-scans/` has not been graded yet (with several, it opens the scans dialog there). It loads the class roster too, looking first at the top of the exam folder and then in the folder holding it: a CSV with "roster" in its name, or else the one CSV there that reads as a roster (a Canvas gradebook export, say). Keys are never taken for a roster, and when a folder holds two rosters it names them in the log and leaves the choice to you. With none found, the last roster you chose stays loaded.
 
 **3. Class roster** is optional, and the last one you chose is offered again next time (**Clear** forgets it). With a roster loaded, each sheet's bubbled ID is looked up and the names in the results come from the roster rather than from the sheet. The new answer sheets have no name bubbles, so without a roster their results carry IDs only. [Class rosters](roster.md) explains what file to use and how to get it out of Canvas.
 

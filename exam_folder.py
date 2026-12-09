@@ -236,6 +236,43 @@ def remember_roster(path: str) -> None:
     _save({'last_roster': str(path or '')})
 
 
+def _rosters_in(folder: Path) -> list[Path]:
+    """The rosters at the top of one folder: the CSVs named for a roster,
+    or failing those, every CSV the roster reader accepts. Keys are never
+    candidates."""
+    csvs = sorted(p for p in folder.glob('*.csv')
+                  if p.is_file() and not p.name.endswith('_key.csv'))
+    named = [p for p in csvs if 'roster' in p.name.lower()]
+    if named:
+        return named
+    import roster
+    found = []
+    for p in csvs:
+        try:
+            roster.load_roster(p)
+        except (roster.RosterError, ValueError, IndexError):
+            continue
+        found.append(p)
+    return found
+
+
+def roster_for(exam) -> tuple[Path | None, str]:
+    """The class roster for an exam folder, and a note for the log: one in
+    the exam folder itself, else one in the folder holding the exams (where
+    a course's roster for the term belongs). A folder with more than one
+    leaves the choice to the user rather than guessing."""
+    exam = Path(exam)
+    for folder in (exam, exam.parent):
+        found = _rosters_in(folder)
+        if len(found) == 1:
+            return found[0], ''
+        if found:
+            return None, (f'{len(found)} rosters in {folder.name}/ '
+                          f'({", ".join(p.name for p in found)}); choose one with '
+                          '"Choose roster…".')
+    return None, ''
+
+
 def keys_in(exam) -> list[Path]:
     """The key files a Scan tab should load for an exam folder: everything in
     2-keys/, or the keys at the top of an old flat build."""
