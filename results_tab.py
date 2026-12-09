@@ -5,7 +5,8 @@ The Results tab: a scan's results with their edits applied, as summary
 statistics and a grade chart, a table of questions, and a table of students,
 and the place to make those edits: adjustments, key changes and credit for a
 question, the answers a written question accepts, one student's points on
-one question. Each edit is saved to
+one question, an answer the scanner misread. Review lists the scan's alerts
+beside the part of the sheet each is about (alerts.py). Each edit is saved to
 app_data/edits.json as it is made; Export rewrites the gradebook and Canvas
 file. A scan opens the tab on its own outputs folder when it finishes;
 Choose… opens any earlier one. docs/dev/results-tab.md has the design, and
@@ -24,12 +25,13 @@ from tkinter import filedialog, ttk
 
 import customtkinter as ctk
 
+import alerts
 import analysis
 import charts
 import outputs
 import results_model as rm
 
-VIEWS = ('Summary', 'Questions', 'Written', 'Students', 'Edits')
+VIEWS = ('Summary', 'Questions', 'Written', 'Students', 'Review', 'Edits')
 FILLER = '_filler'                                      # the column that takes a table's slack
 FLAG_FILL = {'Light': '#F8CBAD', 'Dark': '#6B3A2A'}     # the gradebook's flag color, and a dark one
 PENDING_COLOR = ('#B35C00', '#E8A33D')                  # edits not yet exported
@@ -37,6 +39,11 @@ ERROR_COLOR = ('#C0392B', '#FF7B6B')
 WRITTEN_HINT = ('Select a question to see what students wrote and what the key accepts. A new '
                 'answer upgrades everyone whose reading is exactly it; removing one takes the credit '
                 'back from them.')
+REVIEW_HINT = ('Select an alert to see that part of the sheet. Set the answer you see, and the '
+               'points follow from it, or mark it read correctly.')
+MARK_COLOR = (220, 40, 40)
+SHOWN_WIDTH = 360                                       # the sheet image on the Review view
+SHOWN_HEIGHT = (150, 330)                               # at most: close up, whole page
 
 
 def _fmt(x, digits: int = 2) -> str:
@@ -130,7 +137,7 @@ class ResultsUI(ctk.CTkFrame):
         self._style_trees()
         self.frames = {'Summary': self._summary_view(), 'Questions': self._questions_view(),
                        'Written': self._written_view(), 'Students': self._students_view(),
-                       'Edits': self._edits_view()}
+                       'Review': self._review_view(), 'Edits': self._edits_view()}
         self._show(VIEWS[0])
 
     def _style_trees(self):
@@ -177,20 +184,51 @@ class ResultsUI(ctk.CTkFrame):
         tree.tag_configure('flag', background=FLAG_FILL[charts.mode()])
         return tree, frame
 
-    def _sort(self, tree: ttk.Treeview, col: str):
-        """Sort by a column, numbers as numbers; a second click reverses."""
-        rows = [(tree.set(iid, col), iid) for iid in tree.get_children('')]
+    @staticmethod
+    def _sort_value(text: str):
+        """A cell as a number when it reads as one ('12.5', '87.5%', '3 / 4'), else None."""
+        try:
+            return float(text.split(' ')[0].rstrip('%'))
+        except ValueError:
+            return None
 
-        def key(v):
-            try:
-                return (0, float(v[0].split(' ')[0]))
-            except ValueError:
-                return (1, v[0].lower())
-        reverse = getattr(tree, '_sorted', None) == col
-        rows.sort(key=key, reverse=reverse)
-        for i, (_, iid) in enumerate(rows):
+    def _sort(self, tree: ttk.Treeview, col: str):
+        """Sort by a column. Numbers start high to low and text A to Z; clicking
+        the same heading again flips the direction. Blanks always go last."""
+        values = [tree.set(iid, col) for iid in tree.get_children('')]
+        numeric = any(self._sort_value(v) is not None for v in values)
+        last = getattr(tree, '_sorted', None)
+        descending = (not last[1]) if last and last[0] == col else numeric
+        tree._sorted = (col, descending)
+        self._apply_sort(tree)
+
+    def _apply_sort(self, tree: ttk.Treeview):
+        """Put the rows in the order of the tree's current sort, if it has one;
+        called again after each refill so an edit doesn't undo the sort."""
+        sorted_by = getattr(tree, '_sorted', None)
+        if not sorted_by:
+            return
+        col, descending = sorted_by
+        nums, texts, blank = [], [], []
+        for iid in tree.get_children(''):
+            text = tree.set(iid, col)
+            num = self._sort_value(text)
+            if not text.strip():
+                blank.append(iid)
+            elif num is not None:
+                nums.append((num, iid))
+            else:
+                texts.append((text.lower(), iid))
+        nums.sort(key=lambda r: r[0], reverse=descending)
+        texts.sort(key=lambda r: r[0], reverse=descending)
+        for i, iid in enumerate([iid for _, iid in nums + texts] + blank):
             tree.move(iid, '', i)
-        tree._sorted = None if reverse else col
+        # Arrow on the sorted heading only
+        for cid in tree['columns']:
+            text = tree.heading(cid, 'text').rstrip(' ▲▼')
+            if cid == col:
+                text += ' ▼' if descending else ' ▲'
+            tree.heading(cid, text=text)
 
     def _summary_view(self):
         f = ctk.CTkFrame(self.body, fg_color='transparent')
@@ -369,12 +407,19 @@ class ResultsUI(ctk.CTkFrame):
         self.clear_override_button = ctk.CTkButton(row, text='Clear', width=60,
                                                    command=self._clear_override)
         self.clear_override_button.pack(side='left', padx=(6, 0))
+        answer_row = ctk.CTkFrame(right, fg_color='transparent')
+        ctk.CTkLabel(answer_row, text='Answer').pack(side='left', padx=(0, 6))
+        self.o_answer_entry = ctk.CTkEntry(answer_row, width=60)
+        self.o_answer_entry.pack(side='left')
+        self.answer_button = ctk.CTkButton(answer_row, text='Set', width=60,
+                                           command=self._set_student_answer)
+        self.answer_button.pack(side='left', padx=(6, 0))
         self.o_note_entry = ctk.CTkEntry(right, placeholder_text='note, for the edits list')
-        legend = ctk.CTkLabel(right, text='* points set by hand. Answers are lettered as this '
-                                          'student\'s version printed them.',
+        legend = ctk.CTkLabel(right, text='* points set by hand, † answer set by hand. Answers '
+                                          'are lettered as this student\'s version printed them.',
                               anchor='w', justify='left', wraplength=250, text_color='gray',
                               font=ctk.CTkFont(size=12))
-        self._enable((self.override_button, self.clear_override_button), False)
+        self._enable((self.override_button, self.clear_override_button, self.answer_button), False)
         self.answer_detail = ctk.CTkLabel(right, text='', anchor='nw', justify='left',
                                           width=260, wraplength=250, text_color='gray',
                                           font=ctk.CTkFont(size=12))
@@ -385,8 +430,55 @@ class ResultsUI(ctk.CTkFrame):
         legend.pack(side='bottom', fill='x')
         self.o_note_entry.pack(side='bottom', fill='x', pady=(6, 0))
         row.pack(side='bottom', fill='x')
+        answer_row.pack(side='bottom', fill='x', pady=(0, 4))
         self.answer_detail.pack(side='bottom', fill='x', pady=(4, 2))
         answers.pack(fill='both', expand=True, pady=(4, 6))
+        return f
+
+    def _review_view(self):
+        f = ctk.CTkFrame(self.body, fg_color='transparent')
+        right = ctk.CTkFrame(f, fg_color='transparent')
+        right.pack(side='right', fill='both', padx=(10, 0))
+        left = ctk.CTkFrame(f, fg_color='transparent')
+        left.pack(side='left', fill='both', expand=True)
+        self.v_tree, frame = self._tree(left, [
+            ('student', 'Student', 150), ('kind', 'Alert', 100), ('field', 'Row', 55),
+            ('read', 'Answer', 65), ('done', 'Reviewed', 70)], height=16)
+        frame.pack(fill='both', expand=True)
+        self.v_tree.bind('<<TreeviewSelect>>', lambda e: self._show_alert())
+        self.alert_label = ctk.CTkLabel(right, text=REVIEW_HINT, anchor='w', justify='left',
+                                        width=SHOWN_WIDTH, wraplength=SHOWN_WIDTH,
+                                        font=ctk.CTkFont(size=12))
+        # A plain tk label holds the picture; CTkLabel would rescale it
+        self.alert_image = tk.Label(right, bd=0)
+        letters = ctk.CTkFrame(right, fg_color='transparent')
+        ctk.CTkLabel(letters, text='Answer').pack(side='left', padx=(0, 6))
+        self.letter_buttons = {}
+        for lab in 'ABCDEF':
+            b = ctk.CTkButton(letters, text=lab, width=32, command=lambda l=lab: self._toggle(l))
+            b.pack(side='left', padx=(0, 3))
+            self.letter_buttons[lab] = b
+        self._picked = set()
+        self._settable, self._scanned, self._correction = False, '', None
+        self.v_note_entry = ctk.CTkEntry(right, placeholder_text='note, for the edits list')
+        row = ctk.CTkFrame(right, fg_color='transparent')
+        # One button, its label following the letters: Keep as read while they
+        # are the scanner's reading, Set answer once they differ
+        self.review_button = ctk.CTkButton(row, text='Keep as read', width=120,
+                                           command=self._review_action)
+        self.review_button.pack(side='left')
+        self.page_button = ctk.CTkButton(row, text='Whole page', width=100,
+                                         command=self._toggle_page)
+        self.page_button.pack(side='left', padx=(6, 0))
+        # From the bottom up, so a short window takes room from the picture
+        row.pack(side='bottom', fill='x', pady=(6, 0))
+        self.v_note_entry.pack(side='bottom', fill='x', pady=(6, 0))
+        letters.pack(side='bottom', fill='x')
+        self.alert_label.pack(side='top', fill='x')
+        self.alert_image.pack(side='top', anchor='w', pady=(6, 4))
+        self._whole_page = False
+        self._enable((self.review_button, self.page_button), False)
+        self._enable(self.letter_buttons.values(), False)
         return f
 
     def _edits_view(self):
@@ -456,7 +548,8 @@ class ResultsUI(ctk.CTkFrame):
                 self._selected(self.s_tree, '_students', _who),
                 self._selected(self.a_tree, '_answers', lambda a: a.question),
                 self._selected(self.e_tree, '_edits', lambda e: e['id']),
-                self._selected(self.w_tree, '_written_qs', lambda q: q.label)) if same else (None,) * 5
+                self._selected(self.w_tree, '_written_qs', lambda q: q.label),
+                self._selected(self.v_tree, '_alerts', lambda a: a.id)) if same else (None,) * 6
         self.res = res
         self.folder_entry.delete(0, 'end')
         self.folder_entry.insert(0, str(res.outdir))
@@ -466,14 +559,21 @@ class ResultsUI(ctk.CTkFrame):
         self._fill_questions()
         self._fill_written()
         self._fill_students()
+        self._fill_review()
         self._fill_edits()
+        self._fill_switch()
+        for tree in self._trees:
+            if not same:
+                tree._sorted = None     # a new folder opens in its own order
+            self._apply_sort(tree)
         self.export_button.configure(state='normal')
-        q, s, a, e, w = keep
+        q, s, a, e, w, v = keep
         self._reselect(self.q_tree, '_questions', lambda x: x.label, q, self._show_question)
         if self._reselect(self.s_tree, '_students', _who, s, self._show_student):
             self._reselect(self.a_tree, '_answers', lambda x: x.question, a, self._show_answer)
         self._reselect(self.e_tree, '_edits', lambda x: x['id'], e, self._show_edit)
         self._reselect(self.w_tree, '_written_qs', lambda x: x.label, w, self._show_written)
+        self._reselect(self.v_tree, '_alerts', lambda x: x.id, v, self._show_alert)
 
     def _selected(self, tree, table: str, ident):
         sel = tree.selection()
@@ -676,13 +776,6 @@ class ResultsUI(ctk.CTkFrame):
         self._clear_written()
         self.w_text.configure(text=WRITTEN_HINT)
         self._enable((self.add_full_button, self.add_partial_button), False)
-        current = self.switch.get()
-        views = [v for v in VIEWS if v != 'Written' or self._written_qs]
-        self.switch.configure(values=views)
-        if current not in views:
-            current = VIEWS[0]
-            self._show(current)
-        self.switch.set(current)
 
     def _clear_written(self):
         for tree in (self.full_tree, self.partial_tree, self.r_tree):
@@ -751,7 +844,7 @@ class ResultsUI(ctk.CTkFrame):
         self.student_label.configure(text='Select a student.')
         self.answer_detail.configure(text='')
         self.marked_button.configure(state='disabled')
-        self._enable((self.override_button, self.clear_override_button), False)
+        self._enable((self.override_button, self.clear_override_button, self.answer_button), False)
         # The version control is only of use when the scan had several
         if self.res.multi:
             self.version_menu.configure(values=[g.version for g in self.res.graded])
@@ -779,7 +872,7 @@ class ResultsUI(ctk.CTkFrame):
         self.a_tree.delete(*self.a_tree.get_children())
         self._answers = {}
         self.answer_detail.configure(text='')
-        self._enable((self.override_button, self.clear_override_button), False)
+        self._enable((self.override_button, self.clear_override_button, self.answer_button), False)
         for i, a in enumerate(rm.answers(self.res, s.version, s.row)):
             if a.possible is None:
                 pts = 'dropped' if a.earned is not None else ''
@@ -789,8 +882,10 @@ class ResultsUI(ctk.CTkFrame):
                 pts = f'{_fmt(a.earned)} / {_fmt(a.possible)}' + (' *' if a.overridden else '')
             wrong = a.earned is not None and a.possible and a.earned < a.possible
             self._answers[str(i)] = a
-            self.a_tree.insert('', 'end', iid=str(i), values=(a.question, a.answer, a.key, pts),
+            shown = a.answer + (' †' if a.corrected else '')
+            self.a_tree.insert('', 'end', iid=str(i), values=(a.question, shown, a.key, pts),
                                tags=('flag',) if wrong else ())
+        self._apply_sort(self.a_tree)
         pages = rm.marked_pages(self.res, s.version, s.row)
         self._marked = pages
         self.marked_button.configure(state='normal' if pages else 'disabled')
@@ -814,6 +909,12 @@ class ResultsUI(ctk.CTkFrame):
         self.o_points_entry.delete(0, 'end')
         if settable:
             self.o_points_entry.insert(0, _fmt(a.earned))
+        # A bubbled answer on the student's form can be set to what the sheet shows
+        bubbled = a.earned is not None and a.key != 'written'
+        self._enable((self.answer_button,), bubbled)
+        self.o_answer_entry.delete(0, 'end')
+        if bubbled:
+            self.o_answer_entry.insert(0, a.answer)
 
     def _open_marked(self):
         for page in getattr(self, '_marked', []):
@@ -948,6 +1049,235 @@ class ResultsUI(ctk.CTkFrame):
                and e.get('version') == s.version and str(e.get('row')) == s.row
                and e.get('question') == a.question]
         self._edit(lambda: rm.delete(self.res, ids), f'{s.name}, {a.question}: scored as graded.')
+
+    def _fill_switch(self):
+        """List Written only when there are written questions, and Review only
+        when the scan left alerts."""
+        current = self.switch.get()
+        views = [v for v in VIEWS if (v != 'Written' or self._written_qs)
+                 and (v != 'Review' or self._alerts)]
+        self.switch.configure(values=views)
+        if current not in views:
+            current = VIEWS[0]
+            self._show(current)
+        self.switch.set(current)
+
+    # ── Review ─────────────────────────────────────────────────────────────
+
+    def _fill_review(self):
+        self.v_tree.delete(*self.v_tree.get_children())
+        self._alerts, self._alert_students = {}, {}
+        self._pages = {}
+        listed = alerts.load(self.res.outdir)
+        done = alerts.reviewed(self.res.outdir)
+        corrected = {(e.get('version'), str(e.get('row')), e.get('question'))
+                     for e in self.res.edits if e['type'] == 'answer'}
+        self._pps = rm.alert_pages_per_student(self.res) if listed else 1
+        for i, a in enumerate(listed):
+            iid = str(i)
+            s = rm.alert_student(self.res, a)
+            self._alerts[iid] = a
+            self._alert_students[iid] = s
+            read, fixed = '', False
+            if s is not None and a.question:
+                answer = next((x for x in rm.answers(self.res, s.version, s.row)
+                               if x.question == a.field), None)
+                if answer is not None:
+                    read = answer.answer + (' †' if answer.corrected else '')
+                    fixed = answer.corrected
+            reviewed = a.id in done or fixed
+            self.v_tree.insert('', 'end', iid=iid, tags=() if reviewed else ('flag',), values=(
+                s.name if s else (a.name or '—'), a.kind.title(), a.field, read,
+                '✓' if reviewed else ''))
+        self._clear_alert()
+
+    def _clear_alert(self):
+        self.alert_label.configure(text=REVIEW_HINT)
+        self.alert_image.configure(image='')
+        self.alert_image.image = None
+        self._picked = set()
+        self._paint_letters()
+        self.review_button.configure(text='Keep as read')
+        self._enable((self.review_button, self.page_button), False)
+        self._enable(self.letter_buttons.values(), False)
+
+    def _alert(self):
+        sel = self.v_tree.selection()
+        if not sel or sel[0] not in self._alerts:
+            return None, None
+        return self._alerts[sel[0]], self._alert_students[sel[0]]
+
+    def _show_alert(self):
+        a, s = self._alert()
+        if a is None:
+            return
+        who = f'{s.name}, version {s.version}' if s and self.res.multi else (s.name if s else '')
+        lines = [a.text]
+        if s is None and a.scan is not None:
+            lines.append('No student in the results matches this alert.')
+        elif who:
+            lines.append(f'In the results as {who}.')
+        self.alert_label.configure(text='\n'.join(lines))
+        self._whole_page = False
+        self._draw_alert()
+        # Letters: the row's own bubbles, preset to the answer as it now stands
+        answer = None
+        if s is not None and a.question:
+            answer = next((x for x in rm.answers(self.res, s.version, s.row)
+                           if x.question == a.field), None)
+        settable = answer is not None and answer.earned is not None and answer.key != 'written'
+        self._settable = settable
+        self._scanned, self._correction = (
+            rm.answer_correction(self.res, s.version, s.row, a.field) if settable else ('', None))
+        self._picked = set(answer.answer.replace('-', '')) if settable else set()
+        labels = set(b[0] for b in self._alert_row) or set('ABCDEF')
+        for lab, b in self.letter_buttons.items():
+            b.configure(state='normal' if settable and lab in labels else 'disabled')
+        self._paint_letters()
+        self._enable((self.page_button,), self._alert_page is not None)
+
+    def _review_state(self) -> str:
+        """What the one button does now:
+        set     the letters differ from the scanner's reading and from any answer set
+        keep    they are the reading: mark reviewed, and delete any answer set
+        set_already  they are the answer already set: nothing to do
+        unreview     a reviewed alert with nothing changed: take the mark back"""
+        a, _ = self._alert()
+        if a is None:
+            return ''
+        reviewed = a.id in alerts.reviewed(self.res.outdir)
+        if not self._settable:
+            return 'unreview' if reviewed else 'keep'
+        picked = ''.join(sorted(self._picked)) or '-'
+        if picked != self._scanned:
+            if self._correction and picked == self._correction.get('answer'):
+                return 'set_already'
+            return 'set'
+        return 'unreview' if reviewed and not self._correction else 'keep'
+
+    def _paint_review_button(self):
+        state = self._review_state()
+        text = {'set': 'Set answer', 'keep': 'Keep as read', 'set_already': 'Answer set',
+                'unreview': 'Not reviewed'}.get(state, 'Keep as read')
+        self.review_button.configure(text=text)
+        self._enable((self.review_button,), state in ('set', 'keep', 'unreview'))
+
+    def _page(self, path):
+        from PIL import Image
+        if path not in self._pages:
+            self._pages[path] = Image.open(path).convert('RGB')
+        return self._pages[path]
+
+    def _draw_alert(self):
+        """The flagged row cut from the sheet, the flagged bubble circled; or
+        the whole page."""
+        from PIL import ImageDraw
+        a, _ = self._alert()
+        self._alert_row, self._alert_page = [], None
+        path = alerts.page_path(self.res.outdir, a, self._pps) if a else None
+        if path is None:
+            self.alert_image.configure(image='')
+            self.alert_image.image = None
+            return
+        try:
+            page = self._page(path)
+        except OSError:
+            return
+        self._alert_page = path
+        import numpy as np
+        row = alerts.bubble_row(a, None if a.bubbles else np.asarray(page.convert('L')))
+        self._alert_row = row
+        if self._whole_page or not row:
+            shown, hit = page.copy(), next(((b[1], b[2]) for b in row if b[0] == a.label), None)
+            self.page_button.configure(text='Close up' if row else 'Whole page')
+        else:
+            shown, hit = alerts.crop(page, row, a.label)
+            shown = shown.copy()
+            self.page_button.configure(text='Whole page')
+        if hit is not None:
+            # Scaled down about 3x on the whole page, so drawn bigger there
+            r, w = (30, 8) if self._whole_page or not row else (15, 3)
+            ImageDraw.Draw(shown).ellipse((hit[0] - r, hit[1] - r, hit[0] + r, hit[1] + r),
+                                          outline=MARK_COLOR, width=w)
+        tallest = SHOWN_HEIGHT[1] if self._whole_page or not row else SHOWN_HEIGHT[0]
+        scale = min(SHOWN_WIDTH / shown.width, tallest / shown.height)
+        shown = shown.resize((max(1, int(shown.width * scale)), max(1, int(shown.height * scale))))
+        from openQ import _pil_to_tkphoto
+        photo = _pil_to_tkphoto(shown, master=self.alert_image)
+        self.alert_image.configure(image=photo)
+        self.alert_image.image = photo      # Tk keeps no reference of its own
+
+    def _toggle_page(self):
+        if not self._alert_row:
+            return
+        self._whole_page = not self._whole_page
+        self._draw_alert()
+
+    def _toggle(self, letter: str):
+        self._picked ^= {letter}
+        self._paint_letters()
+
+    def _paint_letters(self):
+        for lab, b in self.letter_buttons.items():
+            on = lab in self._picked
+            b.configure(fg_color=('#3B8ED0', '#1F6AA5') if on else ('gray75', 'gray30'),
+                        text_color=('white', 'white') if on else ('gray10', 'gray90'))
+        if self.res is not None and self._alert()[0] is not None:
+            self._paint_review_button()
+
+    def _next_alert(self):
+        """After an action, the next alert not yet reviewed."""
+        sel = self.v_tree.selection()
+        rows = list(self.v_tree.get_children())
+        start = rows.index(sel[0]) + 1 if sel and sel[0] in rows else 0
+        for iid in rows[start:]:
+            if not self.v_tree.set(iid, 'done'):
+                self.v_tree.selection_set(iid)
+                self.v_tree.see(iid)
+                self._show_alert()
+                return
+
+    def _review_action(self):
+        a, s = self._alert()
+        if a is None or self.res is None:
+            return
+        state = self._review_state()
+        if state == 'set':
+            answer = ''.join(sorted(self._picked)) or '-'
+            note = self._note(self.v_note_entry) or f'Review: {a.reason}'
+            if self._edit(lambda: rm.add(self.res, rm.answer_edit(
+                    self.res, s.version, s.row, a.field, answer, note)),
+                    f'{s.name}, {a.field}: answer set to {answer}.', self.v_note_entry):
+                self._next_alert()
+            return
+        if state not in ('keep', 'unreview'):
+            return
+        correction = self._correction if state == 'keep' else None
+        try:
+            alerts.set_reviewed(self.res.outdir, a.id, state == 'keep')
+        except OSError as exc:
+            self._say(f'Could not save: {exc}', error=True)
+            return
+        if correction is not None:
+            # Back to the scanner's reading: the answer set earlier goes
+            self._edit(lambda: rm.delete(self.res, correction['id']),
+                       f'{a.field}: back to the answer as read, {self._scanned}.')
+        else:
+            self._load(self.res)
+            self._say('Kept as read.' if state == 'keep' else 'Marked not reviewed.')
+        if state == 'keep':
+            self._next_alert()
+
+    def _set_student_answer(self):
+        s, a = self._student(), self._answer()
+        if s is None or a is None:
+            return
+        answer = self.o_answer_entry.get().strip()
+        note = self._note(self.o_note_entry)
+        self._edit(lambda: rm.add(self.res, rm.answer_edit(
+            self.res, s.version, s.row, a.question, answer, note)),
+                   f'{s.name}, {a.question}: answer set to {answer.upper() or "blank"}.',
+                   self.o_note_entry)
 
     def _fill_edits(self):
         self.e_tree.delete(*self.e_tree.get_children())

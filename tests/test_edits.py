@@ -153,6 +153,44 @@ class EditsTest(unittest.TestCase):
             edits.make('key', version='A', question='Q002', keys=['C']))
         self.assertEqual(g['A'].earned('1', 'Q002'), 0.25)
 
+    # ── an answer the reader got wrong ────────────────────────────────────
+
+    def answer(self, row='2', sid='2', question='Q002', answer='B', version='A'):
+        return edits.make('answer', version=version, row=row, student_id=sid,
+                          question=question, answer=answer)
+
+    def test_answer_replaces_the_reading_and_rescores(self):
+        # BELL bubbled C on Q002, keyed B: the B was read as erased
+        g, problems = self.applied(self.answer())
+        self.assertEqual(problems, [])
+        self.assertEqual(g['A'].df.loc['2', 'Q002'], 'B')
+        self.assertEqual(g['A'].earned('2', 'Q002'), 1)
+        self.assertEqual(g['A'].total('2'), 3)
+
+    def test_answer_checks_the_student(self):
+        _, problems = self.applied(self.answer(sid='99'))
+        self.assertEqual(len(problems), 1)
+
+    def test_a_key_change_scores_the_corrected_answer(self):
+        g, _ = self.applied(self.answer(answer='D'),
+                            edits.make('key', version='A', question='Q002', keys=['D']))
+        self.assertEqual(g['A'].earned('2', 'Q002'), 1)
+        self.assertEqual(g['A'].earned('1', 'Q002'), 0)
+
+    def test_an_override_wins_over_a_corrected_answer(self):
+        g, _ = self.applied(self.answer(),
+                            edits.make('override', version='A', row='2', student_id='2',
+                                       question='Q002', points=0.5))
+        self.assertEqual(g['A'].earned('2', 'Q002'), 0.5)
+
+    def test_a_corrected_answer_moves_with_the_student(self):
+        # AMES moved to B (keyed C A B); their Q001 corrected from A to C
+        g, problems = self.applied(self.answer(row='1', sid='1', question='Q001', answer='C'),
+                                   self.move())
+        self.assertEqual(problems, [])
+        self.assertEqual(g['B'].df.loc['A1', 'Q001'], 'C')
+        self.assertEqual(g['B'].earned('A1', 'Q001'), 1)
+
     def test_the_results_are_left_alone(self):
         before = {v: (p.read_text(), outputs.points_csv(p).read_text())
                   for v, p in zip('AB', self.csvs)}

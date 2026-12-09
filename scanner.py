@@ -21,6 +21,7 @@ import grade_functions
 from openQ import OpenQs
 from keyformat import load_key_file, save_key_file
 import outputs
+import alerts
 
 
 def _header(aligned) -> PILImage.Image:
@@ -159,6 +160,7 @@ class Scanner(object):
         # App-internal files (aligned, scanJPGs, openq JSON) go in app_data/
         self.app_data_dir = self.outdir / 'app_data'
         self.app_data_dir.mkdir(exist_ok=True)
+        alerts.reset(self.outdir)
         # Make all the necessary folders
         self.aligneddir = self.app_data_dir / 'aligned'
         self.aligneddir.mkdir(exist_ok = True)
@@ -383,6 +385,18 @@ class Scanner(object):
                 self._alert(f'LIGHT MARKS: {who}: marks are very light; check this sheet by eye.')
             for f in r.flags:
                 self._alert(f'CHECK MARK: {who}: {f.field} bubble {f.label} {f.reason}.')
+            # Where the flagged rows sit, for the Results tab's Review view
+            rows = {**r.layout.questions, **r.layout.id_digits, **r.layout.name_rows,
+                    **r.layout.version}
+            page = getattr(self, '_alert_pages', {}).get(row) or (
+                'aligned_000.jpg' if row == 0 else
+                f'aligned_{(row - 1) * self.pages_per_student + 1:03d}.jpg')
+            marks = [{'scan': row, 'field': f.field, 'label': f.label, 'page': page,
+                      'bubbles': [[lab, round(x, 1), round(y, 1)]
+                                  for lab, x, y in rows.get(f.field, [])]}
+                     for f in r.flags]
+            if marks:
+                alerts.record(self.outdir, marks)
 
     def _row_areas(self, row_map):
         """Per-row question areas for markSheets, keyed by csv row.
@@ -639,6 +653,8 @@ class Scanner(object):
             # Build sub-DataFrame: row '0' = key, rows '1'..'M' = students for this version
             sub_students = self.resdf.loc[row_indices].copy()
             sub_students.index = [str(i + 1) for i in range(len(row_indices))]
+            alerts.record(self.outdir, version=ver,
+                          rows={str(j + 1): orig for j, orig in enumerate(row_indices)})
 
             key_series = pd.Series(key_row_data, name='0').reindex(sub_students.columns).fillna('')
             sub_df = pd.concat([key_series.to_frame().T, sub_students])
@@ -983,6 +999,8 @@ class Scanner(object):
         for row, sheet in enumerate(sheets, 1):
             r = id_reads[sheet.first_scan]
             self.reads[row] = r
+            self._alert_pages = {**getattr(self, '_alert_pages', {}),
+                                 row: f'aligned_{sheet.first_scan:03d}.jpg'}
             if id_headers.get(sheet.first_scan) is not None:
                 self._headers[row] = id_headers[sheet.first_scan]
             for col in ('LastName', 'FirstName', 'studentID'):

@@ -222,6 +222,42 @@ class ResultsModelTest(unittest.TestCase):
         res = rm.set_note(res, res.edits[0]['id'], 'checked the sheet')
         self.assertEqual(res.edits[0]['note'], 'checked the sheet')
 
+    def test_answer_corrected_by_hand(self):
+        res = self.results()
+        res = rm.add(res, rm.answer_edit(res, 'A', '2', 'Q002', 'b', note='erasure misread'))
+        res = rm.add(res, rm.answer_edit(res, 'A', '2', 'Q002', 'B'))
+        self.assertEqual(len(res.edits), 1)
+        self.assertEqual(res.edits[0]['was'], 'C')
+        bell = {a.question: a for a in rm.answers(res, 'A', '2')}
+        self.assertEqual((bell['Q002'].answer, bell['Q002'].earned, bell['Q002'].corrected),
+                         ('B', 1, True))
+        self.assertFalse(bell['Q001'].corrected)
+        self.assertEqual(rm.describe(res, res.edits[0]),
+                         'BELL, X, Version A Q002: answer B (read as C)')
+        # Deleting it brings back what the scanner read
+        res = rm.delete(res, res.edits[0]['id'])
+        self.assertEqual({a.question: a.answer for a in rm.answers(res, 'A', '2')}['Q002'], 'C')
+
+    def test_answer_must_be_letters_the_question_has(self):
+        res = self.results()
+        for bad in ('3', 'Z'):
+            with self.assertRaises(ValueError):
+                rm.answer_edit(res, 'A', '2', 'Q002', bad)
+        self.assertEqual(rm.answer_edit(res, 'A', '2', 'Q002', '')['answer'], '-')
+
+    def test_answer_for_a_moved_student_aims_where_they_were_scanned(self):
+        res = self.results()
+        ames = self.student(res, 'AMES')
+        res = rm.add(res, rm.version_edit(res, ames, 'B'))
+        ames = self.student(res, 'AMES')
+        e = rm.answer_edit(res, ames.version, ames.row, 'Q001', 'C')
+        self.assertEqual((e['version'], e['row'], e['student_id']), ('A', '1', '1'))
+        res = rm.add(res, e)
+        self.assertEqual(res.problems, [])
+        moved = {a.question: a for a in rm.answers(res, 'B', 'A1')}
+        self.assertEqual((moved['Q001'].answer, moved['Q001'].earned, moved['Q001'].corrected),
+                         ('C', 1, True))
+
     def test_written_keys_are_not_changed_here(self):
         res = self.results()
         q = self.question(res, 'bank.md#1')

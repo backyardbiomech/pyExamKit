@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import alerts
 import analysis
 import edits
 import keyformat
@@ -233,6 +234,59 @@ def override_edit(res: Results, version: str, row: str, question: str, points: f
                       points=float(points))
 
 
+def answer_edit(res: Results, version: str, row: str, question: str, answer: str,
+                note: str = '') -> dict:
+    """What the student really bubbled, in their own version's letters, for
+    a question the reader got wrong. Raises ValueError for anything but
+    letters the question has; '' or '-' is a blank."""
+    g = _version(res, version)
+    if row not in g.students or question not in g.df.columns:
+        raise ValueError(f'No answer {question} for that student.')
+    if str(g.df.loc['0', question]) == 'CC':
+        raise ValueError('A written answer is graded on the Written view.')
+    letters = ''.join(sorted(set(answer.upper().replace('-', '').replace(' ', ''))))
+    if letters and not letters.isalpha():
+        raise ValueError('An answer is letters, like B or AC, or blank.')
+    n = len(g.choices.get(question, '')) or 6
+    bad = [ch for ch in letters if ord(ch) - ord('A') >= n]
+    if bad:
+        raise ValueError(f'{question} has choices A to {chr(ord("A") + n - 1)}.')
+    sid = _cell(g, row, 'studentID')
+    version, row = _scanned_place(res, version, row)
+    return edits.make('answer', note, version=version, row=row, student_id=sid,
+                      question=question, answer=letters or '-',
+                      was=scanned_answer(res, version, row, question))
+
+
+def _scanned_place(res: Results, version: str, row: str) -> tuple[str, str]:
+    """Where the scanner read a student: a student moved to another version
+    is answered there, since the answer edit runs before the move and
+    travels with it."""
+    moved = next((e for e in res.edits if e['type'] == 'version' and e.get('to') == version
+                  and edits.moved_row(e) == row), None)
+    return (moved['version'], str(moved['row'])) if moved is not None else (version, row)
+
+
+def answer_correction(res: Results, version: str, row: str, question: str
+                      ) -> tuple[str, dict | None]:
+    """One student's answer to a question as the scanner read it, and the
+    answer edit in force over it, if any."""
+    v, r = _scanned_place(res, version, row)
+    made = next((e for e in res.edits if e['type'] == 'answer' and e.get('version') == v
+                 and str(e.get('row')) == r and e.get('question') == question), None)
+    return scanned_answer(res, v, r, question), made
+
+
+def scanned_answer(res: Results, version: str, row: str, question: str) -> str:
+    """The answer as the scanner read it, before any answer edit."""
+    path = next((p for p in outputs.listed(res.outdir)
+                 if outputs.load(p).version == version), None)
+    if path is None:
+        return ''
+    g = outputs.load(path)
+    return _cell(g, row, question) if row in g.df.index else ''
+
+
 def version_edit(res: Results, student: Student, to: str, note: str = '') -> dict:
     """Move a student to the version their sheet really was. The edit aims
     at where the scanner read them, so a later move of the same student
@@ -291,6 +345,15 @@ def describe(res: Results, e: dict) -> str:
                 who = f'{last}, {first}' if first else last
                 break
         return f'{who}: version {e.get("version")} scored as version {e.get("to")}'
+    if e['type'] == 'answer':
+        g = next((g for g in res.graded if g.version == e.get('version', '')), None)
+        row = str(e.get('row'))
+        who = row
+        if g is not None and row in g.df.index:
+            last, first = _cell(g, row, 'LastName'), _cell(g, row, 'FirstName')
+            who = f'{last}, {first}' if first else last
+        was = f' (read as {e["was"]})' if e.get('was') else ''
+        return f'{who}, {where()}: answer {e.get("answer")}{was}'
     if e['type'] == 'override':
         g = next((g for g in res.graded if g.version == e.get('version', '')), None)
         row = str(e.get('row'))
@@ -569,6 +632,7 @@ class Answer:
     answer_text: str = ''
     key_text: str = ''
     text: str = ''
+    corrected: bool = False     # the answer set by hand over the scanner's reading
 
 
 def answers(res: Results, version: str, row: str) -> list[Answer]:
@@ -579,6 +643,8 @@ def answers(res: Results, version: str, row: str) -> list[Answer]:
     here = {(version, row)} | ({(scanned['version'], str(scanned['row']))} if scanned else set())
     set_by_hand = {e.get('question') for e in res.edits if e['type'] == 'override'
                    and (e.get('version'), str(e.get('row'))) in here}
+    corrected = {e.get('question') for e in res.edits if e['type'] == 'answer'
+                 and (e.get('version'), str(e.get('row'))) in here}
     out = []
     for c in g.q_cols:
         if not _graded(g, c):
@@ -592,7 +658,7 @@ def answers(res: Results, version: str, row: str) -> list[Answer]:
                           answer if written else g.labeled(c, answer),
                           key if written else ' or '.join(
                               g.labeled(c, k) for k in key.split(' or ')),
-                          g.texts.get(c, '')))
+                          g.texts.get(c, ''), c in corrected))
     return out
 
 
@@ -611,3 +677,43 @@ def marked_pages(res: Results, version: str, row: str) -> list[Path]:
     base = '_'.join(re.sub(r'[^\w\-]', '_', str(g.df.loc[row, c] if c in g.df.columns else ''))
                     for c in ('LastName', 'FirstName', 'studentID'))
     return sorted((res.outdir / 'marked').glob(f'{base}_[0-9][0-9][0-9]*.jpg'))
+
+
+# ── Alerts ───────────────────────────────────────────────────────────────────
+
+def alert_student(res: Results, a) -> Student | None:
+    """The student an alert is about, as the Students view lists them: by
+    the scan's record of where each scan row was graded, else by ID, else by
+    name. None when the alert names no one, or no one matches."""
+    if a.scan is None:
+        return None
+    everyone = students(res)
+    moved = {(s.read_as, s.row[len(s.read_as):]): s for s in everyone if s.read_as}
+
+    def at(version, row):
+        return moved.get((version, row)) or next(
+            (s for s in everyone if s.version == version and s.row == row), None)
+
+    for version, rows in alerts.scan_rows(res.outdir).items():
+        for row, scan in rows.items():
+            if scan == a.scan:
+                return at(version, row)
+    sid = a.student_id.strip()
+    if sid and '-' not in sid:
+        same = [s for s in everyone if s.student_id == sid]
+        if len(same) == 1:
+            return same[0]
+    # One version without a record: its results rows are the scan rows
+    if not res.multi:
+        s = at(res.graded[0].version, str(a.scan))
+        if s is not None and (not sid or s.student_id == sid):
+            return s
+    def plain(n):
+        return re.sub(r'[\s\-]', '', n).lower()
+    name = plain(a.name)
+    same = [s for s in everyone if name and plain(s.name) == name]
+    return same[0] if len(same) == 1 else None
+
+
+def alert_pages_per_student(res: Results) -> int:
+    return alerts.pages_per_student(res.outdir, len(students(res)))

@@ -184,6 +184,42 @@ class ResultsTabTest(unittest.TestCase):
         self.assertIn('bubbled as A', done['label'])
         self.assertIn('rescan', done['notice'])
 
+    def test_an_alert_reviewed_through_the_tab(self):
+        aligned = self.out / 'app_data' / 'aligned'
+        aligned.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / 'tests' / 'ExamScanner_outputs' / 'app_data' / 'aligned' /
+                    'aligned_002.jpg', aligned / 'aligned_002.jpg')
+        (self.out / 'ALERT.txt').write_text('\n'.join([
+            'CHECK MARK: scan 2 (BELL, X, ID 2): Q002 bubble B lighter than another mark '
+            'in the row; read as erased.',
+            'LIGHT MARKS: scan 3 (COLE, X, ID 3): marks are very light; check this sheet by eye.',
+            'CHECK MARK: scan 1 (AMES, X, ID 1): Q003 bubble D lighter than another mark in '
+            'the row; read as erased.']))
+        run = subprocess.run([sys.executable, __file__, 'review', str(self.out)], cwd=ROOT,
+                             capture_output=True, text=True, timeout=TIME_LIMIT)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        done = json.loads(run.stdout.strip().splitlines()[-1])
+        self.assertEqual(done['errors'], [])
+        self.assertEqual(done['outside'], [])
+        self.assertIn('Review', done['views'])
+        self.assertEqual(done['students'], ['BELL, X', 'COLE, X', 'AMES, X'])
+        # BELL's Q002 read as C; the sheet shows B as well, then only B is picked
+        self.assertTrue(done['image'])
+        self.assertEqual(done['preset'], ['C'])
+        # The one button follows the letters
+        self.assertEqual(done['labels'], {'as read': 'Keep as read', 'changed': 'Set answer',
+                                          'light': 'Keep as read', 'set': 'Answer set',
+                                          'back': 'Keep as read', 'reviewed': 'Not reviewed'})
+        self.assertEqual(done['edits'], ['BELL, X, Version A Q002: answer B (read as C)'])
+        self.assertEqual(done['bell_q002'], ['B', 1.0])
+        self.assertEqual(done['after_set'], 'LIGHT MARKS')    # on to the next one
+        self.assertFalse(done['light_image'])                 # its page is not in the folder
+        self.assertEqual(done['reviewed'], ['✓', '✓', ''])
+        # Letters put back to the reading: the answer set goes, the alert stays reviewed
+        self.assertEqual(done['after_back'], {'edits': [], 'bell_q002': 'C',
+                                              'reviewed': ['✓', '✓', '']})
+        self.assertEqual(done['after_unreview'], ['✓', '', ''])
+
     def test_a_folder_without_results(self):
         from results_tab import ResultsUI
         root = _tk_root()
@@ -316,7 +352,82 @@ def accept_written_through_the_tab(outdir) -> dict:
     return done
 
 
-if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == 'written':
+def review_through_the_tab(outdir) -> dict:
+    """An alert's answer set from the Review view, the next one marked read
+    correctly, with the tab's own controls."""
+    import gui
+    import results_model as rm
+    root = _tk_root()
+    errors = []
+    root.report_callback_exception = lambda *exc: errors.append(repr(exc[1]))
+    app = gui.pyScanUI(root)
+    ui = app.results
+    ui.open(outdir)
+    app._tabs.set('Results')
+    ui._show('Review')
+    ui.switch.set('Review')
+    root.update()
+    done = {'errors': errors, 'views': list(ui.switch.cget('values')),
+            'students': [ui.v_tree.set(i, 'student') for i in ui.v_tree.get_children()]}
+    first = ui.v_tree.get_children()[0]
+    ui.v_tree.selection_set(first)
+    root.update()
+    done['image'] = bool(ui.alert_image.cget('image'))
+    done['preset'] = sorted(ui._picked)
+    outside = []
+    smallest = '%dx%d' % tuple(root.tk.call('wm', 'minsize', root._w))
+    for size in ('840x860', smallest):
+        root.geometry(size)
+        for _ in range(5):
+            root.update()
+        outside += [f'Review at {size}: {w.winfo_class()} {w}'
+                    for w in _leaves(ui.frames['Review']) if _squeezed(root, w)]
+    done['outside'] = outside
+    labels = {'as read': ui.review_button.cget('text')}
+    ui.letter_buttons['B'].invoke()
+    ui.letter_buttons['C'].invoke()
+    labels['changed'] = ui.review_button.cget('text')
+    ui.review_button.invoke()
+    root.update()
+    done['edits'] = [rm.describe(ui.res, e) for e in ui.res.edits]
+    bell = {a.question: a for a in rm.answers(ui.res, 'A', '2')}['Q002']
+    done['bell_q002'] = [bell.answer, bell.earned]
+    a, _ = ui._alert()
+    done['after_set'] = a.kind
+    done['light_image'] = bool(ui.alert_image.cget('image'))
+    labels['light'] = ui.review_button.cget('text')
+    ui.review_button.invoke()
+    root.update()
+    rows = list(ui.v_tree.get_children())
+    done['reviewed'] = [ui.v_tree.set(i, 'done') for i in rows]
+    # Back to BELL: the answer set shows, then the letters go back to the reading
+    ui.v_tree.selection_set(rows[0])
+    root.update()
+    labels['set'] = ui.review_button.cget('text')
+    ui.letter_buttons['B'].invoke()
+    ui.letter_buttons['C'].invoke()
+    labels['back'] = ui.review_button.cget('text')
+    ui.review_button.invoke()
+    root.update()
+    done['after_back'] = {
+        'edits': [rm.describe(ui.res, e) for e in ui.res.edits],
+        'bell_q002': {a.question: a for a in rm.answers(ui.res, 'A', '2')}['Q002'].answer,
+        'reviewed': [ui.v_tree.set(i, 'done') for i in ui.v_tree.get_children()]}
+    # A reviewed alert with nothing changed offers to take the mark back
+    ui.v_tree.selection_set(ui.v_tree.get_children()[1])
+    root.update()
+    labels['reviewed'] = ui.review_button.cget('text')
+    ui.review_button.invoke()
+    root.update()
+    done['after_unreview'] = [ui.v_tree.set(i, 'done') for i in ui.v_tree.get_children()]
+    done['labels'] = labels
+    root.destroy()
+    return done
+
+
+if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == 'review':
+    print(json.dumps(review_through_the_tab(sys.argv[2])))
+elif __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == 'written':
     print(json.dumps(accept_written_through_the_tab(sys.argv[2])))
 elif __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == 'version':
     print(json.dumps(change_version_through_the_tab(sys.argv[2])))

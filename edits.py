@@ -10,6 +10,12 @@ deleting an edit undoes it. docs/dev/results-tab.md has the design.
 Each edit is a dict with an id, a type, an optional note, and the time it
 was made. The types, applied in this order:
 
+  answer    version, row (the results row as the scanner read it),
+            student_id (checked against that row), question, answer: the
+            bubbles the instructor sees on the sheet, in the letters of the
+            student's own version ('-' for none), where the reader got them
+            wrong. Their cell is replaced and scored again; first, so a later
+            version move carries it and every later edit scores it
   written   source or version and question (a written question), answer, and
             grade: 'full' or 'partial' accepts the answer and upgrades every
             student whose saved reading is exactly it; 'remove' takes it off
@@ -56,7 +62,7 @@ import outputs
 from ocr import exact_match
 
 EDITS = 'edits.json'
-TYPES = ('written', 'version', 'key', 'credit', 'override', 'adjust')
+TYPES = ('answer', 'written', 'version', 'key', 'credit', 'override', 'adjust')
 
 # Scoring for results graded before the grading record kept its settings:
 # the Scan tab's defaults (docs/dev/results-tab.md, default 4)
@@ -149,7 +155,7 @@ def apply(graded: list[outputs.Graded], edits: list[dict]
     by_version = {g.version: g for g in out}
     problems = []
     moved = {}                      # {(version, row) as scanned: (version, row) now}
-    for kind in ('written', 'version', 'key', 'credit', 'override'):
+    for kind in ('answer', 'written', 'version', 'key', 'credit', 'override'):
         for e in (e for e in edits if e['type'] == kind):
             if kind == 'version':
                 ok = _version(e, out, by_version)
@@ -158,7 +164,8 @@ def apply(graded: list[outputs.Graded], edits: list[dict]
             elif kind == 'override':
                 ok = _override(e, out, by_version, moved)
             else:
-                ok = {'written': _written, 'key': _key, 'credit': _credit}[kind](e, out, by_version)
+                ok = {'answer': _answer, 'written': _written, 'key': _key,
+                      'credit': _credit}[kind](e, out, by_version)
             if not ok:
                 problems.append(f'{kind} edit {e["id"]} matched nothing: {_describe(e)}')
     return out, problems
@@ -315,6 +322,19 @@ def _credit(e, out, by_version) -> bool:
         else:
             return False
     return bool(targets)
+
+
+def _answer(e, out, by_version) -> bool:
+    g, col, row = by_version.get(e.get('version', '')), e.get('question'), str(e.get('row'))
+    if (g is None or col not in g.df.columns or row not in g.students
+            or not g.asked(row, col) or str(g.df.loc['0', col]) == 'CC'):
+        return False
+    if not _student_matches(g, row, e):
+        return False
+    g.df.loc[row, col] = e.get('answer') or '-'
+    if col in g.possible:
+        _rescore(g, col, [row])
+    return True
 
 
 def _override(e, out, by_version, moved=None) -> bool:
